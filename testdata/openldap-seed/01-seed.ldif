@@ -1,0 +1,28 @@
+dn: ou=People,dc=corp,dc=local
+objectClass: organizationalUnit
+ou: People
+
+dn: ou=Groups,dc=corp,dc=local
+objectClass: organizationalUnit
+ou: Groups
+
+dn: cn=Doe\, Jane,ou=People,dc=corp,dc=local
+objectClass: inetOrgPerson
+cn: Doe, Jane
+sn: Doe
+givenName: Jane
+mail: jane.doe@corp.local
+uid: jdoe
+
+dn: cn=John Roe,ou=People,dc=corp,dc=local
+objectClass: inetOrgPerson
+cn: John Roe
+sn: Roe
+mail: john.roe@corp.local
+uid: jroe
+
+dn: cn=Engineering,ou=Groups,dc=corp,dc=local
+objectClass: groupOfNames
+cn: Engineering
+member: cn=Doe\, Jane,ou=People,dc=corp,dc=local
+member: cn=John Roe,ou=People,dc=corp,dc=local

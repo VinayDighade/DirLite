@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-describe-dn"
+description = "Enables the describe_dn command without any pre-configured scope."
+commands.allow = ["describe_dn"]
+
+[[permission]]
+identifier = "deny-describe-dn"
+description = "Denies the describe_dn command without any pre-configured scope."
+commands.deny = ["describe_dn"]

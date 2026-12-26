@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-build-child-dn"
+description = "Enables the build_child_dn command without any pre-configured scope."
+commands.allow = ["build_child_dn"]
+
+[[permission]]
+identifier = "deny-build-child-dn"
+description = "Denies the build_child_dn command without any pre-configured scope."
+commands.deny = ["build_child_dn"]

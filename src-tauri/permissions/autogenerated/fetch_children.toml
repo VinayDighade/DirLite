@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-children"
+description = "Enables the fetch_children command without any pre-configured scope."
+commands.allow = ["fetch_children"]
+
+[[permission]]
+identifier = "deny-fetch-children"
+description = "Denies the fetch_children command without any pre-configured scope."
+commands.deny = ["fetch_children"]

@@ -1,0 +1,372 @@
+version: 1
+
+# ==========================================
+# 1. ENTERPRISE ROOT
+# ==========================================
+dn: dc=megacorp,dc=example
+objectClass: top
+objectClass: dcObject
+objectClass: organization
+dc: megacorp
+o: MegaCorp Global Holdings
+description: Global Enterprise Directory Root
+street: 100 Enterprise Way
+l: Pune
+st: Maharashtra
+postalCode: 411001
+c: IN
+
+# ==========================================
+# 2. TOP-LEVEL CONTAINERS
+# ==========================================
+dn: ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Regions
+description: Geographic business units
+
+dn: ou=GlobalGroups,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: GlobalGroups
+description: Cross-regional security and distribution groups
+
+dn: ou=GlobalServices,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: GlobalServices
+description: Enterprise-wide service accounts and applications
+
+dn: ou=Contractors,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Contractors
+description: External vendors and temporary staff
+
+# ==========================================
+# 3. REGION: APAC (Asia-Pacific)
+# ==========================================
+dn: ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: APAC
+l: Pune
+description: Asia-Pacific Regional Hub
+
+dn: ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: People
+
+dn: ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Engineering
+
+dn: ou=Finance,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Finance
+
+dn: ou=HR,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: HR
+
+dn: ou=Groups,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Groups
+
+dn: ou=Devices,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Devices
+description: Managed servers and network hardware in APAC
+
+dn: ou=Locations,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Locations
+description: Physical offices and meeting rooms in APAC
+
+# ==========================================
+# 4. REGION: EMEA (Europe, Middle East & Africa)
+# ==========================================
+dn: ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: EMEA
+l: London
+description: European Regional Hub
+
+dn: ou=People,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: People
+
+dn: ou=Sales,ou=People,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Sales
+
+dn: ou=Legal,ou=People,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Legal
+
+dn: ou=Groups,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Groups
+
+# ==========================================
+# 5. REGION: AMER (Americas)
+# ==========================================
+dn: ou=AMER,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: AMER
+l: New York
+description: Americas Regional Hub
+
+dn: ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: People
+
+dn: ou=Executive,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Executive
+
+dn: ou=Engineering,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalUnit
+ou: Engineering
+
+# ==========================================
+# 6. USERS ACROSS REGIONS & DEPARTMENTS
+# ==========================================
+
+# --- AMER Executives ---
+dn: uid=ceo01,ou=Executive,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: ceo01
+cn: Victoria Vance
+sn: Vance
+givenName: Victoria
+title: Chief Executive Officer
+departmentNumber: EXEC-001
+employeeNumber: 10001
+mail: victoria.vance@megacorp.example
+telephoneNumber: +1-212-555-0100
+userPassword: {SSHA}replaceWithRealHash
+
+# --- APAC Engineering ---
+dn: uid=akulkarni,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: akulkarni
+cn: Ananya Kulkarni
+sn: Kulkarni
+givenName: Ananya
+title: VP of Cloud Engineering
+departmentNumber: ENG-101
+employeeNumber: 20410
+mail: ananya.kulkarni@megacorp.example
+telephoneNumber: +91-20-5550-0101
+manager: uid=ceo01,ou=Executive,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+userPassword: {SSHA}replaceWithRealHash
+
+dn: uid=rdeshmukh,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: rdeshmukh
+cn: Rohan Deshmukh
+sn: Deshmukh
+givenName: Rohan
+title: Staff Security Engineer
+departmentNumber: ENG-102
+employeeNumber: 20415
+mail: rohan.deshmukh@megacorp.example
+telephoneNumber: +91-20-5550-0102
+manager: uid=akulkarni,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+userPassword: {SSHA}replaceWithRealHash
+
+# --- APAC Finance ---
+dn: uid=psharma,ou=Finance,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: psharma
+cn: Priya Sharma
+sn: Sharma
+givenName: Priya
+title: Regional Controller
+departmentNumber: FIN-201
+employeeNumber: 20512
+mail: priya.sharma@megacorp.example
+telephoneNumber: +91-20-5550-0201
+manager: uid=ceo01,ou=Executive,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+userPassword: {SSHA}replaceWithRealHash
+
+# --- APAC HR ---
+dn: uid=njoshi,ou=HR,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: njoshi
+cn: Nikhil Joshi
+sn: Joshi
+givenName: Nikhil
+title: Talent Acquisition Lead
+departmentNumber: HR-301
+employeeNumber: 20601
+mail: nikhil.joshi@megacorp.example
+telephoneNumber: +91-20-5550-0301
+userPassword: {SSHA}replaceWithRealHash
+
+# --- EMEA Sales & Legal ---
+dn: uid=mchen,ou=Sales,ou=People,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: mchen
+cn: Marcus Chen
+sn: Chen
+givenName: Marcus
+title: Enterprise Account Director
+departmentNumber: SLS-401
+employeeNumber: 30105
+mail: marcus.chen@megacorp.example
+telephoneNumber: +44-20-7946-0401
+userPassword: {SSHA}replaceWithRealHash
+
+dn: uid=elaurier,ou=Legal,ou=People,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: elaurier
+cn: Elise Laurier
+sn: Laurier
+givenName: Elise
+title: Senior Data Privacy Counsel
+departmentNumber: LGL-501
+employeeNumber: 30209
+mail: elise.laurier@megacorp.example
+telephoneNumber: +44-20-7946-0501
+userPassword: {SSHA}replaceWithRealHash
+
+# --- AMER Engineering ---
+dn: uid=dpatel,ou=Engineering,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: dpatel
+cn: Dev Patel
+sn: Patel
+givenName: Dev
+title: Principal Infrastructure Architect
+departmentNumber: ENG-101
+employeeNumber: 10422
+mail: dev.patel@megacorp.example
+telephoneNumber: +1-212-555-0144
+manager: uid=akulkarni,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+userPassword: {SSHA}replaceWithRealHash
+
+# --- External Contractors ---
+dn: uid=ext-sverma,ou=Contractors,dc=megacorp,dc=example
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: ext-sverma
+cn: Siddharth Verma (Vendor)
+sn: Verma
+givenName: Siddharth
+o: CloudOps Consulting Ltd
+title: DevOps Consultant
+mail: siddharth.verma.ext@megacorp.example
+manager: uid=rdeshmukh,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+userPassword: {SSHA}replaceWithRealHash
+
+# ==========================================
+# 7. SERVICE ACCOUNTS, DEVICES & LOCATIONS
+# ==========================================
+dn: cn=svc-sso-keycloak,ou=GlobalServices,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalRole
+cn: svc-sso-keycloak
+description: Enterprise SSO Identity Provider Bind Account
+
+dn: cn=svc-jenkins-ci,ou=GlobalServices,dc=megacorp,dc=example
+objectClass: top
+objectClass: organizationalRole
+cn: svc-jenkins-ci
+description: CI/CD Pipeline Automation Service Account
+
+dn: cn=pun-prod-k8s-master01,ou=Devices,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: device
+cn: pun-prod-k8s-master01
+serialNumber: SN-APAC-99812
+l: Pune Data Center
+description: Production Kubernetes Control Plane Node
+
+dn: l=pun-conf-sahyadri,ou=Locations,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: locality
+l: pun-conf-sahyadri
+l: Pune
+street: 4th Floor, Wing B, Tech Park
+description: Executive Boardroom - Sahyadri
+
+# ==========================================
+# 8. REGIONAL & GLOBAL GROUPS
+# ==========================================
+dn: cn=apac-engineering-team,ou=Groups,ou=APAC,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: groupOfNames
+cn: apac-engineering-team
+description: All APAC Engineering personnel
+member: uid=akulkarni,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+member: uid=rdeshmukh,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+
+dn: cn=emea-commercial-staff,ou=Groups,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+objectClass: top
+objectClass: groupOfNames
+cn: emea-commercial-staff
+description: EMEA Sales and Legal teams
+member: uid=mchen,ou=Sales,ou=People,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+member: uid=elaurier,ou=Legal,ou=People,ou=EMEA,ou=Regions,dc=megacorp,dc=example
+
+dn: cn=global-engineering-all,ou=GlobalGroups,dc=megacorp,dc=example
+objectClass: top
+objectClass: groupOfNames
+cn: global-engineering-all
+description: Global Engineering distribution and access group
+member: uid=akulkarni,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+member: uid=rdeshmukh,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+member: uid=dpatel,ou=Engineering,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+
+dn: cn=global-leadership,ou=GlobalGroups,dc=megacorp,dc=example
+objectClass: top
+objectClass: groupOfNames
+cn: global-leadership
+description: Executive and Department Heads worldwide
+member: uid=ceo01,ou=Executive,ou=People,ou=AMER,ou=Regions,dc=megacorp,dc=example
+member: uid=akulkarni,ou=Engineering,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example
+member: uid=psharma,ou=Finance,ou=People,ou=APAC,ou=Regions,dc=megacorp,dc=example

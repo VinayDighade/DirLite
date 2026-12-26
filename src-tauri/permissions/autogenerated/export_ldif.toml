@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-ldif"
+description = "Enables the export_ldif command without any pre-configured scope."
+commands.allow = ["export_ldif"]
+
+[[permission]]
+identifier = "deny-export-ldif"
+description = "Denies the export_ldif command without any pre-configured scope."
+commands.deny = ["export_ldif"]

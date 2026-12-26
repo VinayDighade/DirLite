@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-modify-entry"
+description = "Enables the modify_entry command without any pre-configured scope."
+commands.allow = ["modify_entry"]
+
+[[permission]]
+identifier = "deny-modify-entry"
+description = "Denies the modify_entry command without any pre-configured scope."
+commands.deny = ["modify_entry"]

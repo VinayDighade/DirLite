@@ -1,0 +1,54 @@
+[package]
+name = "dirlite"
+version = "0.1.0"
+description = "DirLite: a lightweight LDAP & Active Directory browser"
+edition = "2024"
+rust-version = "1.94"
+
+[lib]
+name = "dirlite_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+async-trait = "0.1"
+
+# Async & Concurrency
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+dashmap = "6"
+arc-swap = "1"
+
+# LDAPv3 with OS Native TLS (SChannel / SecureTransport / OpenSSL)
+ldap3 = { version = "0.11", default-features = false, features = ["tls-native"] }
+native-tls = "0.2"
+
+# Storage, OS Keyring & Headless Linux Encrypted Fallback
+rusqlite = { version = "0.32", features = ["bundled"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+chacha20poly1305 = "0.10"
+sha2 = "0.10"
+rand = "0.8"
+
+# Codecs, Time & AI HTTP Streaming
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls"] }
+futures-util = "0.3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+# panic stays "unwind" (Section 8.7): a malformed server response must fail one command, not the app.

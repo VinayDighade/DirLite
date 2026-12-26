@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-count-subtree"
+description = "Enables the count_subtree command without any pre-configured scope."
+commands.allow = ["count_subtree"]
+
+[[permission]]
+identifier = "deny-count-subtree"
+description = "Denies the count_subtree command without any pre-configured scope."
+commands.deny = ["count_subtree"]
