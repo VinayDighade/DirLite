@@ -110,7 +110,7 @@ See [docs/architecture.md](docs/architecture.md) for sequence diagrams, state ma
 - **Rust** `>= 1.94` (2024 edition)
 - **Node.js** `>= 20.19` and `npm`
 - **Linux system packages:** `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libdbus-1-dev`, `libssl-dev`, `pkg-config`, `patchelf`
-- **Docker** (optional, for the local OpenLDAP + 389ds integration lab)
+- **Docker** (optional, for the local OpenLDAP + MegaCorp integration lab)
 
 ### Run in Development
 
@@ -137,8 +137,6 @@ cargo test
 
 ```bash
 docker compose -f docker-compose.test.yml up -d
-# If 389ds does not yet have the dc=corp,dc=local backend suffix:
-docker exec dirlite-389ds dsconf localhost backend create --suffix "dc=corp,dc=local" --be-name userRoot --create-suffix
 
 cd src-tauri
 cargo test --no-fail-fast -- --ignored --test-threads=1

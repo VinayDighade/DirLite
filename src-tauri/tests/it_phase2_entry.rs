@@ -111,16 +111,3 @@ async fn live_entry_ldif_roundtrips() {
         other => panic!("unexpected record {other:?}"),
     }
 }
-
-#[tokio::test]
-#[ignore = "requires docker compose test lab"]
-async fn ds389_entry_must_badges() {
-    ensure_389ds_tree().await;
-    let (pool, _) = connect(ds389_profile("p2-389ds", true)).await;
-    let attrs = pool
-        .get_entry("p2-389ds", JANE_DN, false)
-        .await
-        .expect("entry");
-    assert!(find(&attrs, "cn").must_contain);
-    assert!(find(&attrs, "sn").must_contain);
-}
