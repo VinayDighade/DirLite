@@ -6,7 +6,7 @@
   interface Props {
     profile: ConnectionProfile | null;
     onclose: () => void;
-    onsaved: (profile: ConnectionProfile, connectNow: boolean) => void;
+    onsaved: (profile: ConnectionProfile, connectNow: boolean) => Promise<string | null> | void;
   }
 
   let { profile, onclose, onsaved }: Props = $props();
@@ -110,7 +110,11 @@
     error = null;
     try {
       const saved = await api.saveProfile(toProfile(), passwordArg());
-      onsaved(saved, connectNow);
+      const connectError = await onsaved(saved, connectNow);
+      if (connectError) {
+        form.id = saved.id;
+        error = `Saved, but failed to connect: ${connectError}`;
+      }
     } catch (e) {
       error = toCmdError(e).message;
     } finally {
@@ -129,9 +133,9 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-  <div class="panel flex max-h-full w-[560px] flex-col" role="dialog" aria-modal="true" aria-labelledby="connect-title">
-    <header class="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-      <h2 id="connect-title" class="text-sm font-semibold">{isNew ? 'New Connection' : 'Edit Connection'}</h2>
+  <div class="panel flex max-h-[calc(100vh-32px)] w-[560px] flex-col overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+    <header class="border-b border-line px-4 py-3">
+      <h2 id="connect-title" class="text-[15px] font-semibold">{isNew ? 'New Connection' : 'Edit Connection'}</h2>
     </header>
 
     <form
@@ -192,7 +196,7 @@
           placeholder={isNew ? 'Stored in the OS keychain' : 'Leave empty to keep the stored password'}
         />
         {#if !isNew}
-          <label class="flex items-center gap-2 text-xs text-zinc-500">
+          <label class="flex items-center gap-2 text-xs text-muted">
             <input type="checkbox" bind:checked={clearPassword} />
             Remove the stored password
           </label>
@@ -212,20 +216,20 @@
       </label>
 
       {#if tested}
-        <p class="col-span-2 rounded-md bg-emerald-50 px-3 py-2 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+        <p class="col-span-2 rounded-md bg-ok/10 px-3 py-2 text-ok">
           Connected: {tested.vendorName ?? 'LDAP server'}{tested.vendorVersion ? ` ${tested.vendorVersion}` : ''}
           · {tested.namingContexts.length} naming context(s){tested.isActiveDirectory ? ' · Active Directory' : ''}
         </p>
       {/if}
       {#if error}
-        <p class="selectable col-span-2 rounded-md bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950 dark:text-red-300">
+        <p class="selectable col-span-2 rounded-md bg-danger/10 px-3 py-2 text-danger">
           {error}
         </p>
       {/if}
       <button type="submit" class="hidden" tabindex="-1" aria-label="Save and connect"></button>
     </form>
 
-    <footer class="flex items-center gap-2 border-t border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <footer class="flex items-center gap-2 border-t border-line bg-chrome px-4 py-3">
       <button type="button" class="btn" disabled={busy} onclick={test}>Test</button>
       <span class="flex-1"></span>
       <button type="button" class="btn" onclick={onclose}>Cancel</button>

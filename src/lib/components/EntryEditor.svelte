@@ -23,6 +23,7 @@
     values: string[];
     editable: boolean;
     display: string[];
+    shown?: number;
   }
 
   let drafts = $state<DraftAttr[]>([]);
@@ -150,9 +151,12 @@
     if (!name) return;
     const existing = drafts.find((d) => d.name.toLowerCase() === name.toLowerCase());
     if (existing) {
-      if (canAddValue(existing)) existing.values.push('');
+      if (canAddValue(existing)) {
+        existing.values.push('');
+        existing.shown = existing.values.length;
+      }
     } else {
-      drafts.push({ name, original: [], values: [''], editable: true, display: [] });
+      drafts.push({ name, original: [], values: [''], editable: true, display: [], shown: 1 });
     }
     newAttrName = '';
   }
@@ -196,8 +200,8 @@
 <svelte:window onkeydown={onKeydown} />
 
 <section class="flex h-full min-h-0 flex-col">
-  <header class="flex items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-    <span class="badge bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Editing</span>
+  <header class="flex items-center gap-2 border-b border-line px-3 py-2">
+    <span class="badge bg-warn/10 text-warn">Editing</span>
     <h2 class="selectable min-w-0 flex-1 truncate font-mono text-[13px]" title={dn}>{dn}</h2>
     <button type="button" class="btn" onclick={requestClose}>Cancel</button>
     <button
@@ -211,12 +215,12 @@
     </button>
   </header>
 
-  <div class="flex items-center gap-1 border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800" role="tablist">
+  <div class="flex items-center gap-1 border-b border-line px-3 py-1.5" role="tablist">
     <button
       type="button"
       role="tab"
       aria-selected={tab === 'edit'}
-      class="btn btn-ghost {tab === 'edit' ? 'bg-zinc-100 dark:bg-zinc-800' : ''}"
+      class="btn btn-ghost {tab === 'edit' ? 'bg-elevated' : ''}"
       onclick={() => (tab = 'edit')}
     >
       Attributes
@@ -225,56 +229,73 @@
       type="button"
       role="tab"
       aria-selected={tab === 'ldif'}
-      class="btn btn-ghost {tab === 'ldif' ? 'bg-zinc-100 dark:bg-zinc-800' : ''}"
+      class="btn btn-ghost {tab === 'ldif' ? 'bg-elevated' : ''}"
       onclick={() => (tab = 'ldif')}
     >
       Pending changes (LDIF)
     </button>
   </div>
 
-  {#if error}<p class="selectable border-b border-red-200 bg-red-50 px-3 py-2 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{error}</p>{/if}
+  {#if error}<p class="selectable border-b border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</p>{/if}
   {#if emptiedMust.length > 0}
-    <p class="border-b border-amber-200 bg-amber-50 px-3 py-2 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+    <p class="border-b border-warn/40 bg-warn/10 px-3 py-2 text-warn">
       Required attributes cannot be emptied: {emptiedMust.join(', ')}
     </p>
   {/if}
 
   {#if loading}
-    <p class="p-4 text-zinc-500">Loading…</p>
+    <p class="p-4 text-muted">Loading…</p>
   {:else if tab === 'edit'}
-    <div class="min-h-0 flex-1 overflow-auto px-3 py-2">
+    <div class="min-h-0 flex-1 overflow-auto px-4 py-2">
       {#each drafts as d (d.name)}
-        <div class="grid grid-cols-[minmax(160px,30%)_1fr] gap-2 border-b border-zinc-100 py-1.5 dark:border-zinc-800/60">
-          <div class="flex items-center gap-1 pt-1">
+        <div class="grid grid-cols-[minmax(160px,240px)_1fr] gap-2 border-b border-line py-2">
+          <div class="flex items-center gap-1 pt-1 font-mono text-[12px]">
             <span class="truncate font-medium">{d.name}</span>
-            {#if mustLower.has(d.name.toLowerCase())}<span class="text-red-500" title="Required (MUST)">*</span>{/if}
-            {#if !d.editable}<Lock size={11} class="text-zinc-400" aria-label="Read-only" />{/if}
+            {#if mustLower.has(d.name.toLowerCase())}<span class="text-danger" title="Required (MUST)">*</span>{/if}
+            {#if !d.editable}<Lock size={11} class="text-subtle" aria-label="Read-only" />{/if}
           </div>
           <div class="flex flex-col gap-1">
             {#if d.editable}
-              {#each d.values as value, i (i)}
+              {#each d.values.slice(0, d.shown ?? 100) as value, i (i)}
                 <div class="flex items-center gap-1">
-                  <input class="input min-w-0 flex-1" aria-label="{d.name} value {i + 1}" title={value} bind:value={d.values[i]} />
+                  <input class="input min-w-0 flex-1 font-mono text-[12px]" aria-label="{d.name} value {i + 1}" title={value} bind:value={d.values[i]} />
                   <button type="button" class="btn btn-ghost px-1" aria-label="Remove value" onclick={() => d.values.splice(i, 1)}>
                     <Trash2 size={13} />
                   </button>
                 </div>
               {/each}
+              {#if d.values.length > (d.shown ?? 100)}
+                <button type="button" class="btn btn-ghost self-start" onclick={() => (d.shown = (d.shown ?? 100) + 500)}>
+                  Show more ({d.values.length - (d.shown ?? 100)} hidden)
+                </button>
+              {/if}
               {#if canAddValue(d)}
-                <button type="button" class="btn btn-ghost self-start px-1 py-0.5 text-xs" onclick={() => d.values.push('')}>
+                <button
+                  type="button"
+                  class="btn btn-ghost self-start px-1 py-0.5 text-xs"
+                  onclick={() => {
+                    d.values.push('');
+                    d.shown = d.values.length;
+                  }}
+                >
                   <Plus size={12} /> value
                 </button>
               {/if}
             {:else}
-              {#each d.display as text, i (i)}
-                <span class="selectable truncate pt-1 text-zinc-500" title={text}>{text}</span>
+              {#each d.display.slice(0, d.shown ?? 100) as text, i (i)}
+                <span class="selectable truncate pt-1 font-mono text-[12px] text-muted" title={text}>{text}</span>
               {/each}
+              {#if d.display.length > (d.shown ?? 100)}
+                <button type="button" class="btn btn-ghost self-start" onclick={() => (d.shown = (d.shown ?? 100) + 500)}>
+                  Show more ({d.display.length - (d.shown ?? 100)} hidden)
+                </button>
+              {/if}
             {/if}
           </div>
         </div>
       {/each}
     </div>
-    <div class="flex items-center gap-2 border-t border-zinc-200 px-3 py-2 dark:border-zinc-800">
+    <div class="flex items-center gap-2 border-t border-line px-3 py-2">
       <label class="sr-only" for="ee-new-attr">Add attribute</label>
       <input
         id="ee-new-attr"

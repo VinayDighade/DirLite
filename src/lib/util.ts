@@ -100,3 +100,18 @@ export function withoutKey<T>(record: Record<string, T>, key: string): Record<st
   delete copy[key];
   return copy;
 }
+
+/** Escape-aware split: `cn=Doe\, Jane,ou=People` gives two parts (G3.5). */
+export function splitDn(dn: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  for (let i = 0; i < dn.length; i++) {
+    if (dn[i] === '\\' && i + 1 < dn.length) current += dn[i] + dn[++i];
+    else if (dn[i] === ',') {
+      parts.push(current.trimStart());
+      current = '';
+    } else current += dn[i];
+  }
+  parts.push(current.trimStart());
+  return parts.filter(Boolean);
+}

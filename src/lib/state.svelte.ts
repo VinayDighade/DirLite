@@ -191,6 +191,7 @@ class Workspace {
   profiles = $state<ConnectionProfile[]>([]);
   tabs = $state<ConnectionTab[]>([]);
   activeId = $state<string | null>(null);
+  connectingId = $state<string | null>(null);
   schemas = $state.raw<Record<string, SchemaOverview>>({});
   active = $derived(this.tabs.find((t) => t.profile.id === this.activeId) ?? null);
 
@@ -211,26 +212,41 @@ class Workspace {
     this.profiles = this.profiles.filter((p) => p.id !== profileId);
   }
 
-  async open(profileId: string): Promise<void> {
+  /**
+   * Opens a profile in a tab. If not already open, connects FIRST so failures keep the user
+   * on their current page instead of stranding them on an empty error screen.
+   */
+  async open(profileId: string): Promise<string | null> {
     const existing = this.tabs.find((t) => t.profile.id === profileId);
     if (existing) {
       this.activeId = profileId;
       if (existing.status === 'error') await this.reconnect(profileId);
-      return;
+      return existing.error;
     }
     const profile = this.profiles.find((p) => p.id === profileId);
-    if (!profile) return;
-    this.tabs.push({
-      profile,
-      server: null,
-      status: 'connecting',
-      error: null,
-      tree: new TreeModel(profileId),
-      selectedDn: null,
-      recentDns: [],
-    });
-    this.activeId = profileId;
-    await this.reconnect(profileId);
+    if (!profile) return 'Unknown connection profile';
+    this.connectingId = profileId;
+    try {
+      const server = await api.connect(profileId);
+      const tree = new TreeModel(profileId);
+      tree.setRoots(server.roots);
+      this.schemas = withoutKey(this.schemas, profileId);
+      this.tabs.push({
+        profile,
+        server,
+        status: 'connected',
+        error: null,
+        tree,
+        selectedDn: null,
+        recentDns: [],
+      });
+      this.activeId = profileId;
+      return null;
+    } catch (err) {
+      return toCmdError(err).message;
+    } finally {
+      if (this.connectingId === profileId) this.connectingId = null;
+    }
   }
 
   async reconnect(profileId: string): Promise<void> {

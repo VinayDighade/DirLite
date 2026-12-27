@@ -51,7 +51,7 @@
   const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: 0,
     getScrollElement: () => scrollEl,
-    estimateSize: () => 26,
+    estimateSize: () => 28,
     overscan: 16,
   });
 
@@ -96,24 +96,24 @@
     while (i < f.length) {
       const c = f[i];
       if (c === '(' || c === ')') {
-        push(c, 'text-zinc-400');
+        push(c, 'text-subtle');
         i++;
         continue;
       }
       if ((c === '&' || c === '|' || c === '!') && f[i - 1] === '(') {
-        push(c, 'font-semibold text-violet-600 dark:text-violet-400');
+        push(c, 'font-semibold text-ico-group');
         i++;
         continue;
       }
       let j = i;
       while (j < f.length && !'=~<>:()'.includes(f[j])) j++;
-      push(f.slice(i, j), 'text-sky-700 dark:text-sky-400');
+      push(f.slice(i, j), 'text-accent');
       let k = j;
       while (k < f.length && '=~<>:'.includes(f[k])) k++;
-      push(f.slice(j, k), 'text-zinc-500');
+      push(f.slice(j, k), 'text-muted');
       let m = k;
       while (m < f.length && f[m] !== ')') m++;
-      push(f.slice(k, m), 'text-emerald-700 dark:text-emerald-400');
+      push(f.slice(k, m), 'text-ok');
       i = Math.max(m, i + 1);
     }
     return out;
@@ -206,10 +206,10 @@
 <svelte:window onkeydown={onKeydown} />
 
 <section
-  class="fixed inset-x-0 bottom-0 z-30 flex h-[48vh] flex-col border-t border-zinc-300 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-950"
+  class="fixed inset-x-0 bottom-0 z-30 flex h-[48vh] flex-col border-t border-line bg-surface shadow-pop"
   aria-label="Search"
 >
-  <div class="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
+  <div class="flex flex-wrap items-center gap-2 border-b border-line bg-chrome px-3 py-2">
     <label class="sr-only" for="s-base">Base DN</label>
     <input id="s-base" class="input w-72 font-mono" bind:value={baseDn} placeholder="Base DN" />
     <label class="sr-only" for="s-scope">Scope</label>
@@ -223,7 +223,7 @@
       <input
         id="s-filter"
         bind:this={filterInput}
-        class="input font-mono {problem ? 'border-red-400' : ''}"
+        class="input font-mono {problem ? 'border-danger/40' : ''}"
         bind:value={filter}
         placeholder="(&(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
         onkeydown={(e) => {
@@ -243,18 +243,18 @@
     <button type="button" class="btn btn-ghost px-1.5" aria-label="Close search" onclick={onclose}><X size={14} /></button>
   </div>
 
-  <div class="flex items-center gap-3 border-b border-zinc-200 px-3 py-1 text-xs dark:border-zinc-800">
+  <div class="flex items-center gap-3 border-b border-line bg-chrome px-3 py-1 text-xs">
     <div class="min-w-0 flex-1 truncate font-mono" aria-hidden="true">
       {#each segments as segment, i (i)}<span class={segment.cls}>{segment.text}</span>{/each}
     </div>
     {#if problem}
-      <span class="text-red-600">{problem}</span>
+      <span class="text-danger">{problem}</span>
     {:else if error}
-      <span class="selectable text-red-600">{error}</span>
+      <span class="selectable text-danger">{error}</span>
     {:else if running}
-      <span class="text-zinc-500">Searching… {hits.length} so far</span>
+      <span class="text-muted">Searching… {hits.length} so far</span>
     {:else if summary}
-      <span class="text-zinc-500">
+      <span class="text-muted">
         {summary.count} result(s) in {summary.elapsedMs} ms{summary.truncated ? ` · showing first ${summary.count}` : ''}{summary.cancelled
           ? ' · cancelled'
           : ''}
@@ -267,7 +267,7 @@
   <div class="flex min-h-0 flex-1">
     <div class="flex min-w-0 flex-1 flex-col">
       <div
-        class="grid gap-2 border-b border-zinc-200 px-3 py-1 text-xs font-medium text-zinc-500 dark:border-zinc-800"
+        class="grid gap-2 border-b border-line px-3 py-1 text-xs font-medium text-muted"
         style="grid-template-columns: minmax(240px, 2fr) repeat({columns.length}, minmax(120px, 1fr))"
       >
         <span>DN</span>
@@ -276,11 +276,11 @@
       <div bind:this={scrollEl} class="min-h-0 flex-1 overflow-auto">
         <div class="relative w-full" style="height: {$virtualizer.getTotalSize()}px">
           {#each $virtualizer.getVirtualItems() as item (item.key)}
-            {@const hit = hits[item.index]}
+            {const hit = $derived(hits[item.index])}
             {#if hit}
               <button
                 type="button"
-                class="absolute left-0 top-0 grid w-full items-center gap-2 px-3 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
+                class="absolute left-0 top-0 grid w-full items-center gap-2 px-3 text-left hover:bg-elevated"
                 style="height: {item.size}px; transform: translateY({item.start}px); grid-template-columns: minmax(240px, 2fr) repeat({columns.length}, minmax(120px, 1fr))"
                 onclick={() => onselect(hit.dn)}
               >
@@ -293,8 +293,8 @@
       </div>
     </div>
 
-    <aside class="flex w-64 shrink-0 flex-col border-l border-zinc-200 dark:border-zinc-800">
-      <div class="flex gap-1 border-b border-zinc-200 p-2 dark:border-zinc-800">
+    <aside class="flex w-64 shrink-0 flex-col border-l border-line">
+      <div class="flex gap-1 border-b border-line p-2">
         <label class="sr-only" for="s-save-name">Saved search name</label>
         <input id="s-save-name" class="input min-w-0 flex-1" placeholder="Save as…" bind:value={saveName} />
         <button
@@ -310,15 +310,15 @@
       <ul class="min-h-0 flex-1 overflow-auto py-1">
         {#each saved as search (search.id)}
           <li class="group flex items-center gap-1 px-2">
-            <button type="button" class="min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800" title={search.filter} onclick={() => load(search)}>
+            <button type="button" class="min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:bg-elevated" title={search.filter} onclick={() => load(search)}>
               {search.name}
             </button>
-            <button type="button" class="rounded p-1 opacity-0 hover:bg-zinc-100 group-hover:opacity-100 dark:hover:bg-zinc-800" aria-label="Delete saved search {search.name}" onclick={() => remove(search)}>
+            <button type="button" class="rounded p-1 opacity-0 hover:bg-elevated group-hover:opacity-100" aria-label="Delete saved search {search.name}" onclick={() => remove(search)}>
               <Trash2 size={12} />
             </button>
           </li>
         {/each}
-        {#if saved.length === 0}<li class="px-3 py-2 text-xs text-zinc-500">No saved searches</li>{/if}
+        {#if saved.length === 0}<li class="px-3 py-2 text-xs text-muted">No saved searches</li>{/if}
       </ul>
     </aside>
   </div>

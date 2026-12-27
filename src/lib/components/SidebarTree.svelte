@@ -26,7 +26,7 @@
 
   let { tree, selectedDn, onselect, onopenmenu, onrename, ondelete }: Props = $props();
 
-  const ROW_HEIGHT = 26;
+  const ROW_HEIGHT = 28;
   let scrollEl = $state<HTMLDivElement | null>(null);
   let focusIndex = $state(0);
   const rows = $derived(tree.rows);
@@ -59,6 +59,15 @@
   function iconFor(type: string) {
     return icons[type as keyof typeof icons] ?? FileText;
   }
+
+  const iconColor: Record<string, string> = {
+    domain: 'text-ico-domain',
+    ou: 'text-ico-ou',
+    user: 'text-ico-user',
+    group: 'text-ico-group',
+    computer: 'text-ico-computer',
+    referral: 'text-ico-referral',
+  };
 
   function rowId(index: number): string {
     return `tree-row-${index}`;
@@ -168,8 +177,8 @@
   }
 </script>
 
-<div class="flex h-full min-h-0 flex-col">
-  <div class="border-b border-zinc-200 p-2 dark:border-zinc-800">
+<div class="flex h-full min-h-0 flex-col bg-sidebar">
+  <div class="border-b border-line p-2">
     <input
       id="tree-filter"
       class="input w-full"
@@ -189,9 +198,9 @@
   >
     <div class="relative w-full" style="height: {$virtualizer.getTotalSize()}px">
       {#each $virtualizer.getVirtualItems() as item (item.key)}
-        {@const row = rows[item.index]}
+        {const row = $derived(rows[item.index])}
         {#if row}
-          {@const entry = row.kind === 'node' ? tree.nodes[row.dn] : undefined}
+          {const entry = $derived(row.kind === 'node' ? tree.nodes[row.dn] : undefined)}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <div
             id={rowId(item.index)}
@@ -200,13 +209,13 @@
             aria-level={row.depth + 1}
             aria-selected={row.kind === 'node' && row.dn === selectedDn}
             aria-expanded={entry && entry.node.hasChildren && !entry.node.isReferral ? entry.expanded : undefined}
-            class="absolute left-0 top-0 flex w-full cursor-default items-center gap-1 whitespace-nowrap pr-2 {item.index ===
+            class="absolute left-0 top-0 flex w-full cursor-default items-center gap-1 whitespace-nowrap pr-2 font-mono text-[12px] {item.index ===
             focusIndex
               ? 'ring-1 ring-inset ring-accent/60'
               : ''} {row.kind === 'node' && row.dn === selectedDn
-              ? 'bg-accent/15'
-              : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/60'}"
-            style="height: {item.size}px; transform: translateY({item.start}px); padding-left: {6 + row.depth * 16}px"
+              ? 'bg-elevated shadow-[inset_2px_0_0_var(--accent)]'
+              : 'hover:bg-elevated'}"
+            style="height: {item.size}px; transform: translateY({item.start}px); padding-left: {6 + row.depth * 16}px; background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 16px); background-size: {row.depth * 16}px 100%; background-position: 13px 0; background-repeat: no-repeat;"
             onclick={() => {
               scrollEl?.focus();
               activate(item.index);
@@ -221,11 +230,11 @@
             }}
           >
             {#if row.kind === 'node' && entry}
-              {@const Icon = iconFor(entry.node.iconType)}
+              {const Icon = $derived(iconFor(entry.node.iconType))}
               <button
                 type="button"
                 tabindex="-1"
-                class="flex h-4 w-4 shrink-0 items-center justify-center text-zinc-400 {entry.node.hasChildren &&
+                class="flex h-4 w-4 shrink-0 items-center justify-center text-subtle {entry.node.hasChildren &&
                 !entry.node.isReferral
                   ? ''
                   : 'invisible'}"
@@ -237,17 +246,20 @@
               >
                 {#if entry.expanded}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
               </button>
-              <Icon size={14} class="shrink-0 text-zinc-500" />
+              <Icon size={14} class="shrink-0 {iconColor[entry.node.iconType] ?? 'text-subtle'}" />
               <span class="truncate" title={entry.node.dn}>{entry.node.rdn}</span>
+              {#if entry.node.isReferral}
+                <span class="badge ml-auto border border-ico-referral/30 bg-ico-referral/15 text-ico-referral">REF</span>
+              {/if}
             {:else if row.kind === 'more'}
               <span class="pl-5 text-accent">Load more…</span>
             {:else if row.kind === 'loading'}
-              <LoaderCircle size={14} class="ml-5 shrink-0 animate-spin text-zinc-400" />
-              <span class="text-zinc-400">Loading…</span>
+              <LoaderCircle size={14} class="ml-5 shrink-0 animate-spin text-subtle" />
+              <span class="text-subtle">Loading…</span>
             {:else if row.kind === 'truncated'}
-              <span class="pl-5 text-amber-600">Size limit reached — narrow the view with Search</span>
+              <span class="pl-5 text-warn">Size limit reached — narrow the view with Search</span>
             {:else if row.kind === 'error'}
-              <span class="truncate pl-5 text-red-600" title={row.message}>Failed: {row.message} — click to retry</span>
+              <span class="truncate pl-5 text-danger" title={row.message}>Failed: {row.message} — click to retry</span>
             {/if}
           </div>
         {/if}

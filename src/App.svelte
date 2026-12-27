@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BookOpen, History, Lock, LockOpen, Pencil, Plug, Plus, Search, Trash2, X } from '@lucide/svelte';
+  import { BookOpen, History, LayoutGrid, LoaderCircle, Lock, LockOpen, Monitor, Moon, Pencil, Plug, Plus, Search, Sun, Trash2, X } from '@lucide/svelte';
   import AuditDrawer from './lib/components/AuditDrawer.svelte';
   import CommandPalette, { type PaletteCommand } from './lib/components/CommandPalette.svelte';
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
@@ -11,12 +11,14 @@
   import EntryView from './lib/components/EntryView.svelte';
   import LdifImportModal from './lib/components/LdifImportModal.svelte';
   import NewEntryModal from './lib/components/NewEntryModal.svelte';
+  import QuickSwitch from './lib/components/QuickSwitch.svelte';
   import RenameModal from './lib/components/RenameModal.svelte';
   import SchemaModal from './lib/components/SchemaModal.svelte';
   import SearchDrawer from './lib/components/SearchDrawer.svelte';
   import SidebarTree from './lib/components/SidebarTree.svelte';
   import { api, toCmdError } from './lib/ipc';
   import { workspace } from './lib/state.svelte';
+  import { getThemeMode, nextThemeMode, setThemeMode } from './lib/theme';
   import type { ApplyReport, ConnectionProfile, ImportPlanView, MenuItem, SavedSearch } from './lib/types';
   import { MOD_LABEL, copyText, modKey } from './lib/util';
 
@@ -24,6 +26,8 @@
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   let confirmUnlock = $state<ConnectionProfile | null>(null);
   let confirmDeleteProfile = $state<ConnectionProfile | null>(null);
+  let connectError = $state<{ profile: ConnectionProfile; message: string } | null>(null);
+  let quickSwitchOpen = $state(false);
   let paletteOpen = $state(false);
   let schemaOpen = $state(false);
   let search = $state<{ preset: SavedSearch | null } | null>(null);
@@ -38,15 +42,28 @@
   let sidebarWidth = $state(300);
   let includeOperational = $state(false);
   let refreshKey = $state(0);
+  let themeMode = $state(getThemeMode());
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const ThemeIcon = $derived(themeMode === 'dark' ? Moon : themeMode === 'light' ? Sun : Monitor);
+
+  function cycleTheme() {
+    themeMode = nextThemeMode(themeMode);
+    setThemeMode(themeMode);
+  }
 
   const tab = $derived(workspace.active);
   const connected = $derived(tab?.status === 'connected');
   const selectedNode = $derived(tab?.selectedDn ? (tab.tree.nodes[tab.selectedDn]?.node ?? null) : null);
+  const openStatuses = $derived(
+    Object.fromEntries(workspace.tabs.map((t) => [t.profile.id, t.status])),
+  );
   const modalOpen = $derived(
     editing !== null ||
       confirmUnlock !== null ||
       confirmDeleteProfile !== null ||
+      connectError !== null ||
+      quickSwitchOpen ||
       menu !== null ||
       paletteOpen ||
       schemaOpen ||
@@ -126,10 +143,38 @@
     }
   }
 
-  async function onSaved(profile: ConnectionProfile, connectNow: boolean) {
-    editing = null;
+  async function openProfile(profileId: string): Promise<string | null> {
+    const err = await workspace.open(profileId);
+    if (err) {
+      const profile = workspace.profiles.find((p) => p.id === profileId);
+      if (profile) connectError = { profile, message: err };
+      else showToast(err);
+    }
+    return err;
+  }
+
+  async function onSaved(profile: ConnectionProfile, connectNow: boolean): Promise<string | null> {
     workspace.upsertProfile(profile);
-    if (connectNow) await workspace.open(profile.id);
+    if (!connectNow) {
+      editing = null;
+      return null;
+    }
+    const err = await workspace.open(profile.id);
+    if (err) return err;
+    editing = null;
+    return null;
+  }
+
+  function openTabMenu(profileId: string, name: string, e: MouseEvent) {
+    e.preventDefault();
+    menu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: `Reconnect ${name}`, action: () => void workspace.reconnect(profileId) },
+        { label: 'Close tab', shortcut: `${MOD_LABEL}⇧W`, action: () => void workspace.close(profileId) },
+      ],
+    };
   }
 
   function startEdit(dn: string | null) {
@@ -263,7 +308,7 @@
       group: 'Connections',
       label: `Open ${p.name}`,
       hint: `${p.host}:${p.port}`,
-      run: () => void workspace.open(p.id),
+      run: () => void openProfile(p.id),
     }));
     commands.push({
       id: 'new-connection',
@@ -407,28 +452,38 @@
 <svelte:window onkeydown={onGlobalKeydown} />
 
 <div class="flex h-full flex-col">
-  <header class="flex h-10 shrink-0 items-center gap-1 border-b border-zinc-200 px-2 dark:border-zinc-800">
+  <header class="flex h-10 shrink-0 items-center gap-1 border-b border-line bg-chrome px-2">
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5 {tab === null ? 'border-line bg-elevated text-fg' : ''}"
+      aria-label="All saved connections"
+      title="All Connections"
+      onclick={() => (workspace.activeId = null)}
+    >
+      <LayoutGrid size={14} />
+    </button>
+    <div class="mx-0.5 h-4 w-px bg-line" aria-hidden="true"></div>
     <nav class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="Connections">
       {#each workspace.tabs as t (t.profile.id)}
         <div
-          class="group flex shrink-0 items-center rounded-md {t.profile.id === workspace.activeId
-            ? 'bg-zinc-100 dark:bg-zinc-800'
-            : ''}"
+          class="group flex shrink-0 items-center {t.profile.id === workspace.activeId
+            ? 'rounded-t-sm border-x border-t-2 border-line border-t-accent bg-surface'
+            : 'rounded-sm bg-elevated/50 text-muted hover:text-fg'}"
         >
-          <button type="button" class="flex items-center gap-1.5 px-2 py-1" onclick={() => (workspace.activeId = t.profile.id)}>
+          <button type="button" class="flex items-center gap-1.5 px-2 py-1" oncontextmenu={(e) => openTabMenu(t.profile.id, t.profile.name, e)} onclick={() => (workspace.activeId = t.profile.id)}>
             <span
               class="h-2 w-2 rounded-full {t.status === 'connected'
-                ? 'bg-emerald-500'
+                ? 'bg-ok'
                 : t.status === 'connecting'
-                  ? 'bg-amber-400'
-                  : 'bg-red-500'}"
+                  ? 'bg-warn'
+                  : 'bg-danger'}"
             ></span>
             <span class="max-w-44 truncate">{t.profile.name}</span>
-            {#if t.profile.readOnly}<Lock size={12} class="text-zinc-500" />{/if}
+            {#if t.profile.readOnly}<Lock size={12} class="text-ok" />{/if}
           </button>
           <button
             type="button"
-            class="mr-1 rounded p-0.5 opacity-0 hover:bg-zinc-200 group-hover:opacity-100 dark:hover:bg-zinc-700"
+            class="mr-1 rounded p-0.5 opacity-0 hover:bg-elevated group-hover:opacity-100"
             aria-label="Close {t.profile.name}"
             onclick={() => workspace.close(t.profile.id)}
           >
@@ -439,9 +494,13 @@
       <button
         type="button"
         class="btn btn-ghost px-1.5"
-        aria-label="New connection"
-        title="New connection ({MOD_LABEL}N)"
-        onclick={() => (editing = { profile: null })}
+        aria-label="Open or switch saved connection"
+        aria-expanded={quickSwitchOpen}
+        title="Open saved connection or new ({MOD_LABEL}N)"
+        onclick={() => {
+          if (workspace.profiles.length > 0) quickSwitchOpen = !quickSwitchOpen;
+          else editing = { profile: null };
+        }}
       >
         <Plus size={14} />
       </button>
@@ -450,18 +509,30 @@
       <Search size={14} /> <span class="kbd">{MOD_LABEL}K</span>
     </button>
     {#if tab}
-      <button type="button" class="btn" disabled={!connected} title="Search ({MOD_LABEL}⇧F)" onclick={() => (search = { preset: null })}>
-        <Search size={14} /> Search
+      <button type="button" class="btn" disabled={!connected} title="Search ({MOD_LABEL}⇧F)" aria-label="Search" onclick={() => (search = { preset: null })}>
+        <Search size={14} /> <span class="max-[1100px]:hidden">Search</span>
       </button>
-      <button type="button" class="btn" disabled={!connected} title="Schema ({MOD_LABEL}⇧S)" onclick={() => (schemaOpen = true)}>
-        <BookOpen size={14} /> Schema
+      <button type="button" class="btn" disabled={!connected} title="Schema ({MOD_LABEL}⇧S)" aria-label="Schema" onclick={() => (schemaOpen = true)}>
+        <BookOpen size={14} /> <span class="max-[1100px]:hidden">Schema</span>
       </button>
       <button type="button" class="btn btn-ghost px-1.5" disabled={!connected} aria-label="Audit log" title="Audit log ({MOD_LABEL}⇧A)" onclick={() => (auditOpen = true)}>
         <History size={14} />
       </button>
+    {/if}
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5"
+      title="Theme: {themeMode}"
+      aria-label="Theme: {themeMode}. Change theme"
+      onclick={cycleTheme}
+    >
+      <ThemeIcon size={14} />
+    </button>
+    {#if tab}
+      <div class="mx-1 h-4 w-px bg-line" aria-hidden="true"></div>
       <button
         type="button"
-        class="btn {tab.profile.readOnly ? '' : 'border-amber-500 text-amber-700 dark:text-amber-400'}"
+        class="btn rounded-full {tab.profile.readOnly ? 'border-ok/40 bg-ok/10 text-ok' : 'border-warn/40 bg-warn/10 text-warn'}"
         title="Read-Only Lock ({MOD_LABEL}L)"
         aria-pressed={tab.profile.readOnly}
         onclick={() => tab && requestLockToggle(tab.profile)}
@@ -480,20 +551,31 @@
         </button>
       </div>
       {#if workspace.profiles.length === 0}
-        <p class="text-zinc-500">No saved connections yet. Create one to start browsing a directory.</p>
+        <p class="text-muted">No saved connections yet. Create one to start browsing a directory.</p>
       {/if}
       {#each workspace.profiles as p (p.id)}
-        <div class="flex items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+        <div class="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 font-medium">
               {p.name}
-              {#if p.readOnly}<Lock size={12} class="text-zinc-500" />{/if}
+              {#if p.readOnly}<Lock size={12} class="text-muted" />{/if}
             </div>
-            <div class="truncate text-xs text-zinc-500">
+            <div class="truncate text-xs text-muted">
               {p.security} · {p.host}:{p.port}{p.bindDn ? ` · ${p.bindDn}` : ' · anonymous'}
             </div>
           </div>
-          <button type="button" class="btn" onclick={() => workspace.open(p.id)}><Plug size={14} /> Connect</button>
+          <button
+            type="button"
+            class="btn"
+            disabled={workspace.connectingId === p.id}
+            onclick={() => void openProfile(p.id)}
+          >
+            {#if workspace.connectingId === p.id}
+              <LoaderCircle size={14} class="animate-spin" /> Connecting…
+            {:else}
+              <Plug size={14} /> {openStatuses[p.id] ? 'Open' : 'Connect'}
+            {/if}
+          </button>
           <button type="button" class="btn btn-ghost" aria-label="Edit {p.name}" onclick={() => (editing = { profile: p })}>
             <Pencil size={14} />
           </button>
@@ -505,29 +587,36 @@
     </section>
   {:else}
     <div class="flex min-h-0 flex-1">
-      <aside class="shrink-0 border-r border-zinc-200 dark:border-zinc-800" style="width: {sidebarWidth}px">
-        {#if tab.status === 'connected'}
-          {#key tab.profile.id}
-            <SidebarTree
-              tree={tab.tree}
-              selectedDn={tab.selectedDn}
-              onselect={(dn) => workspace.select(dn)}
-              onopenmenu={openTreeMenu}
-              onrename={startRename}
-              ondelete={startDelete}
-            />
-          {/key}
-        {:else if tab.status === 'connecting'}
-          <p class="p-4 text-zinc-500">Connecting to {tab.profile.host}…</p>
-        {:else}
-          <div class="flex flex-col gap-2 p-4">
-            <p class="selectable text-red-600">{tab.error}</p>
-            <div class="flex gap-2">
-              <button type="button" class="btn" onclick={() => tab && workspace.reconnect(tab.profile.id)}>Retry</button>
-              <button type="button" class="btn" onclick={() => tab && (editing = { profile: tab.profile })}>
-                Edit connection
-              </button>
+      <aside class="flex shrink-0 flex-col border-r border-line bg-sidebar" style="width: {sidebarWidth}px">
+        <div class="min-h-0 flex-1">
+          {#if tab.status === 'connected'}
+            {#key tab.profile.id}
+              <SidebarTree
+                tree={tab.tree}
+                selectedDn={tab.selectedDn}
+                onselect={(dn) => workspace.select(dn)}
+                onopenmenu={openTreeMenu}
+                onrename={startRename}
+                ondelete={startDelete}
+              />
+            {/key}
+          {:else if tab.status === 'connecting'}
+            <p class="p-4 text-muted">Connecting to {tab.profile.host}…</p>
+          {:else}
+            <div class="flex flex-col gap-2 p-4">
+              <p class="selectable text-danger">{tab.error}</p>
+              <div class="flex gap-2">
+                <button type="button" class="btn" onclick={() => tab && workspace.reconnect(tab.profile.id)}>Retry</button>
+                <button type="button" class="btn" onclick={() => tab && (editing = { profile: tab.profile })}>
+                  Edit connection
+                </button>
+              </div>
             </div>
+          {/if}
+        </div>
+        {#if tab.server}
+          <div class="truncate border-t border-line bg-chrome px-3 py-1.5 font-mono text-[11px] text-subtle">
+            {tab.server.vendorName ?? 'LDAP'}{tab.server.supportsPagedResults ? ' · Paged' : ''} · {tab.tree.rows.length} rows shown
           </div>
         {/if}
       </aside>
@@ -539,7 +628,7 @@
       ></button>
       <main class="min-w-0 flex-1 overflow-hidden">
         {#if tab.status === 'connected' && tab.server && tab.server.roots.length === 0}
-          <p class="p-4 text-amber-600">No naming contexts advertised — set a Base DN in the connection settings.</p>
+          <p class="p-4 text-warn">No naming contexts advertised — set a Base DN in the connection settings.</p>
         {:else if tab.status === 'connected' && editingDn}
           {#key editingDn}
             <EntryEditor
@@ -565,10 +654,11 @@
               ontoggleoperational={() => (includeOperational = !includeOperational)}
               onnotify={showToast}
               onedit={() => startEdit(tab?.selectedDn ?? null)}
+              onopen={(dn) => workspace.select(dn)}
             />
           {/key}
         {:else if tab.server}
-          <p class="p-4 text-zinc-500">
+          <p class="p-4 text-muted">
             {tab.server.vendorName ?? 'LDAP server'} · {tab.server.namingContexts.length} naming context(s). Select an entry in
             the tree, or press <span class="kbd">{MOD_LABEL}K</span>.
           </p>
@@ -578,6 +668,54 @@
   {/if}
 </div>
 
+{#if quickSwitchOpen}
+  <QuickSwitch
+    profiles={workspace.profiles}
+    {openStatuses}
+    connectingId={workspace.connectingId}
+    onopen={(id) => void openProfile(id)}
+    onedit={(p) => (editing = { profile: p })}
+    onnew={() => (editing = { profile: null })}
+    onclose={() => (quickSwitchOpen = false)}
+  />
+{/if}
+{#if connectError}
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div class="panel w-[460px] max-w-[calc(100vw-32px)] p-4" role="alertdialog" aria-modal="true" aria-labelledby="conn-err-title">
+      <h2 id="conn-err-title" class="mb-2 text-[14px] font-semibold text-danger">
+        Could not connect to ‘{connectError.profile.name}’
+      </h2>
+      <p class="selectable mb-4 rounded-[6px] border border-danger/30 bg-danger/10 p-3 font-mono text-[12px] text-danger">
+        {connectError.message}
+      </p>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn" onclick={() => (connectError = null)}>Close</button>
+        <button
+          type="button"
+          class="btn"
+          onclick={() => {
+            const profile = connectError?.profile;
+            connectError = null;
+            if (profile) editing = { profile };
+          }}
+        >
+          Edit connection
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          onclick={() => {
+            const id = connectError?.profile.id;
+            connectError = null;
+            if (id) void openProfile(id);
+          }}
+        >
+          Retry
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
 {#if editing}
   <ConnectModal profile={editing.profile} onclose={() => (editing = null)} onsaved={onSaved} />
 {/if}
@@ -648,7 +786,7 @@
 {/if}
 {#if toast}
   <div
-    class="selectable fixed bottom-4 left-1/2 z-50 max-w-[80vw] -translate-x-1/2 rounded-md bg-zinc-900 px-3 py-2 text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900"
+    class="selectable fixed bottom-4 left-1/2 z-50 max-w-[80vw] -translate-x-1/2 rounded-md border border-line bg-elevated px-3 py-2 text-fg shadow-pop"
     role="status"
   >
     {toast}

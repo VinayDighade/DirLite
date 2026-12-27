@@ -51,11 +51,11 @@
     aria-describedby="confirm-message"
   >
     <h2 id="confirm-title" class="mb-2 text-sm font-semibold">{title}</h2>
-    <p id="confirm-message" class="selectable mb-3 whitespace-pre-line text-zinc-600 dark:text-zinc-300">
+    <p id="confirm-message" class="selectable mb-3 whitespace-pre-line text-muted">
       {message}
     </p>
     {#if requireText !== null}
-      <label class="mb-1 block text-xs text-zinc-500" for="confirm-input">
+      <label class="mb-1 block text-xs text-muted" for="confirm-input">
         Type <span class="font-mono font-semibold">{requireText}</span> to confirm
       </label>
       <input

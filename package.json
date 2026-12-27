@@ -8,9 +8,12 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test:perf": "node scripts/check-bundle-size.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
     "@lucide/svelte": "^1.0.0",
     "@tanstack/svelte-virtual": "^3.13.0",
     "@tauri-apps/api": "^2.9.0"

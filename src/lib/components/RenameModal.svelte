@@ -82,10 +82,10 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-  <div class="panel w-[600px]" role="dialog" aria-modal="true" aria-labelledby="rename-title">
-    <header class="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+  <div class="panel max-h-[calc(100vh-32px)] w-[600px] overflow-auto" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+    <header class="border-b border-line px-4 py-3">
       <h2 id="rename-title" class="text-sm font-semibold">Rename / Move</h2>
-      <p class="selectable truncate font-mono text-xs text-zinc-500">{dn}</p>
+      <p class="selectable truncate font-mono text-xs text-muted">{dn}</p>
     </header>
     <form
       class="grid grid-cols-[140px_1fr] items-center gap-x-3 gap-y-2 px-4 py-3"
@@ -105,12 +105,12 @@
         <input type="checkbox" bind:checked={deleteOldRdn} />
         Remove the old RDN value from the entry
       </label>
-      <span class="text-zinc-500">New DN</span>
-      <span class="selectable truncate font-mono text-xs">{preview || '—'}</span>
-      {#if error}<p class="selectable col-span-2 text-red-600">{error}</p>{/if}
+      <span class="text-muted">New DN</span>
+      <span class="selectable truncate rounded bg-chrome px-2 py-1 font-mono text-xs">{preview || '—'}</span>
+      {#if error}<p class="selectable col-span-2 text-danger">{error}</p>{/if}
       <button type="submit" class="hidden" tabindex="-1" aria-label="Rename"></button>
     </form>
-    <footer class="flex justify-end gap-2 border-t border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <footer class="flex justify-end gap-2 border-t border-line bg-chrome px-4 py-3">
       <button type="button" class="btn" onclick={onclose}>Cancel</button>
       <button type="button" class="btn btn-primary" disabled={busy || !preview || preview === dn} onclick={submit}>Apply</button>
     </footer>

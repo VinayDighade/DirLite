@@ -77,8 +77,8 @@
       type="button"
       role="menuitem"
       class="flex w-full items-center justify-between px-3 py-1.5 text-left disabled:opacity-40 {i === active
-        ? 'bg-zinc-100 dark:bg-zinc-800'
-        : ''} {item.danger ? 'text-red-600 dark:text-red-400' : ''}"
+        ? 'bg-elevated'
+        : ''} {item.danger ? 'text-danger' : ''}"
       disabled={item.disabled}
       onmouseenter={() => (active = i)}
       onclick={() => run(item)}

@@ -136,10 +136,10 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-  <div class="panel flex max-h-full w-[720px] flex-col" role="dialog" aria-modal="true" aria-labelledby="new-entry-title">
-    <header class="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+  <div class="panel flex max-h-[calc(100vh-32px)] w-[720px] flex-col overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="new-entry-title">
+    <header class="border-b border-line px-4 py-3">
       <h2 id="new-entry-title" class="text-sm font-semibold">New entry</h2>
-      <p class="selectable truncate font-mono text-xs text-zinc-500">under {parentDn}</p>
+      <p class="selectable truncate font-mono text-xs text-muted">under {parentDn}</p>
     </header>
     <div class="grid grid-cols-[140px_1fr] items-center gap-x-3 gap-y-2 overflow-auto px-4 py-3">
       <label for="ne-rdn-attr">RDN attribute</label>
@@ -159,7 +159,7 @@
       </datalist>
 
       {#each requiredInputs as name (name)}
-        <label for="ne-req-{name}">{name} <span class="text-red-500">*</span></label>
+        <label for="ne-req-{name}">{name} <span class="text-danger">*</span></label>
         <input id="ne-req-{name}" class="input" bind:value={values[name]} placeholder="Leave empty for server-managed attributes" />
       {/each}
 
@@ -179,14 +179,14 @@
         <Plus size={14} /> Attribute
       </button>
 
-      <span class="self-start pt-1 text-zinc-500">DN</span>
-      <span class="selectable truncate font-mono text-xs">{previewDn || '—'}</span>
-      <span class="self-start pt-1 text-zinc-500">LDIF</span>
-      <pre class="selectable max-h-40 overflow-auto rounded bg-zinc-50 p-2 font-mono text-[11px] dark:bg-zinc-900">{previewLdif || '—'}</pre>
+      <span class="self-start pt-1 text-muted">DN</span>
+      <span class="selectable truncate rounded bg-chrome px-2 py-1 font-mono text-xs">{previewDn || '—'}</span>
+      <span class="self-start pt-1 text-muted">LDIF</span>
+      <pre class="selectable max-h-40 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{previewLdif || '—'}</pre>
 
-      {#if error}<p class="selectable col-span-2 text-red-600">{error}</p>{/if}
+      {#if error}<p class="selectable col-span-2 text-danger">{error}</p>{/if}
     </div>
-    <footer class="flex justify-end gap-2 border-t border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <footer class="flex justify-end gap-2 border-t border-line bg-chrome px-4 py-3">
       <button type="button" class="btn" onclick={onclose}>Cancel</button>
       <button type="button" class="btn btn-primary" disabled={busy || !previewDn} onclick={create}>Create</button>
     </footer>
