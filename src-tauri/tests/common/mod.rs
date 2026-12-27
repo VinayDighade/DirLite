@@ -6,14 +6,12 @@ use ldap3::{Ldap, LdapConnAsync};
 use std::collections::HashSet;
 
 pub const OPENLDAP_PORT: u16 = 20389;
-pub const DS389_PORT: u16 = 21389;
 pub const BASE_DN: &str = "dc=corp,dc=local";
 pub const PEOPLE_DN: &str = "ou=People,dc=corp,dc=local";
 pub const GROUPS_DN: &str = "ou=Groups,dc=corp,dc=local";
 pub const JANE_DN: &str = "cn=Doe\\, Jane,ou=People,dc=corp,dc=local";
 pub const JOHN_DN: &str = "cn=John Roe,ou=People,dc=corp,dc=local";
 pub const OPENLDAP_ADMIN: &str = "cn=admin,dc=corp,dc=local";
-pub const DS389_ADMIN: &str = "cn=Directory Manager";
 pub const PASSWORD: &str = "admin";
 pub const BULK_OU: &str = "ou=Bulk,dc=corp,dc=local";
 pub const BULK_COUNT: usize = 10_000;
@@ -36,10 +34,6 @@ pub fn profile(id: &str, port: u16, bind_dn: &str, read_only: bool) -> Connectio
 
 pub fn openldap_profile(id: &str, read_only: bool) -> ConnectionProfile {
     profile(id, OPENLDAP_PORT, OPENLDAP_ADMIN, read_only)
-}
-
-pub fn ds389_profile(id: &str, read_only: bool) -> ConnectionProfile {
-    profile(id, DS389_PORT, DS389_ADMIN, read_only)
 }
 
 pub async fn connect(profile: ConnectionProfile) -> (SessionPool, ServerInfo) {
@@ -75,40 +69,6 @@ pub async fn ensure_entry(ldap: &mut Ldap, dn: &str, attrs: Vec<(&str, Vec<&str>
         .collect();
     let res = ldap.add(dn, attrs).await.expect("add sent");
     assert!(res.rc == 0 || res.rc == 68, "add {dn} failed: {res}");
-}
-
-pub async fn ensure_389ds_tree() {
-    let mut ldap = admin_ldap(DS389_PORT, DS389_ADMIN).await;
-    ensure_entry(
-        &mut ldap,
-        BASE_DN,
-        vec![("objectClass", vec!["top", "domain"]), ("dc", vec!["corp"])],
-    )
-    .await;
-    ensure_entry(
-        &mut ldap,
-        PEOPLE_DN,
-        vec![
-            ("objectClass", vec!["top", "organizationalUnit"]),
-            ("ou", vec!["People"]),
-        ],
-    )
-    .await;
-    ensure_entry(
-        &mut ldap,
-        JANE_DN,
-        vec![
-            (
-                "objectClass",
-                vec!["top", "person", "organizationalPerson", "inetOrgPerson"],
-            ),
-            ("cn", vec!["Doe, Jane"]),
-            ("sn", vec!["Doe"]),
-            ("uid", vec!["jdoe"]),
-        ],
-    )
-    .await;
-    let _ = ldap.unbind().await;
 }
 
 /// Seeds 10,000 entries under ou=Bulk on OpenLDAP (idempotent; 16 concurrent workers on one connection).

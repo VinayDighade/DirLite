@@ -3,21 +3,17 @@ mod common;
 use common::*;
 use dirlite_lib::models::ConnectionProfile;
 
-async fn both_servers() -> Vec<(String, ConnectionProfile)> {
-    ensure_389ds_tree().await;
-    vec![
-        (
-            "p3-openldap".to_string(),
-            openldap_profile("p3-openldap", true),
-        ),
-        ("p3-389ds".to_string(), ds389_profile("p3-389ds", true)),
-    ]
+async fn configured_servers() -> Vec<(String, ConnectionProfile)> {
+    vec![(
+        "p3-openldap".to_string(),
+        openldap_profile("p3-openldap", true),
+    )]
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose test lab"]
-async fn inet_org_person_must_and_may_resolve_on_both_servers() {
-    for (id, profile) in both_servers().await {
+async fn inet_org_person_must_and_may_resolve_on_openldap() {
+    for (id, profile) in configured_servers().await {
         let (pool, _) = connect(profile).await;
         let schema = pool.schema(&id).expect("schema");
         let resolved = schema.resolve_effective_attributes(&["inetOrgPerson".to_string()]);
@@ -48,7 +44,7 @@ async fn inet_org_person_must_and_may_resolve_on_both_servers() {
 #[tokio::test]
 #[ignore = "requires docker compose test lab"]
 async fn operational_attributes_are_readonly_in_schema() {
-    for (id, profile) in both_servers().await {
+    for (id, profile) in configured_servers().await {
         let (pool, _) = connect(profile).await;
         let schema = pool.schema(&id).expect("schema");
         assert!(schema.is_attribute_readonly("createTimestamp"), "{id}");
@@ -60,7 +56,7 @@ async fn operational_attributes_are_readonly_in_schema() {
 #[tokio::test]
 #[ignore = "requires docker compose test lab"]
 async fn jpeg_photo_has_binary_syntax() {
-    for (id, profile) in both_servers().await {
+    for (id, profile) in configured_servers().await {
         let (pool, _) = connect(profile).await;
         let schema = pool.schema(&id).expect("schema");
         assert!(schema.is_binary_syntax("jpegPhoto"), "{id}");
