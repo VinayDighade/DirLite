@@ -21,7 +21,14 @@ export type TreeRow =
   | { kind: 'error'; parent: string; depth: number; message: string };
 
 function rootNode(dn: string): TreeNode {
-  return { dn, rdn: dn, objectClasses: [], hasChildren: true, isReferral: false, iconType: 'domain' };
+  return {
+    dn,
+    rdn: dn,
+    objectClasses: [],
+    hasChildren: true,
+    isReferral: false,
+    iconType: 'domain',
+  };
 }
 
 function newEntry(node: TreeNode): NodeEntry {
@@ -45,6 +52,7 @@ export class TreeModel {
   filter = $state('');
   rows = $derived.by(() => this.flatten());
   private parents: Record<string, string> = {};
+  private pendingRefresh = new Set<string>();
 
   constructor(connId: string) {
     this.connId = connId;
@@ -54,6 +62,7 @@ export class TreeModel {
     const nodes: Record<string, NodeEntry> = {};
     for (const dn of roots) nodes[dn] = newEntry(rootNode(dn));
     this.parents = {};
+    this.pendingRefresh.clear();
     this.nodes = nodes;
     this.roots = [...roots];
   }
@@ -91,6 +100,10 @@ export class TreeModel {
   async refresh(dn: string): Promise<void> {
     const entry = this.nodes[dn];
     if (!entry) return;
+    if (entry.loading) {
+      this.pendingRefresh.add(dn);
+      return;
+    }
     entry.children = null;
     entry.nextCookie = null;
     entry.hasMore = false;
@@ -110,6 +123,7 @@ export class TreeModel {
     }
     delete this.nodes[dn];
     delete this.parents[dn];
+    this.pendingRefresh.delete(dn);
   }
 
   private async loadPage(dn: string, cookie: string | null): Promise<void> {
@@ -119,6 +133,7 @@ export class TreeModel {
     entry.error = null;
     try {
       const page = await api.fetchChildren(this.connId, dn, cookie);
+      if (this.nodes[dn] !== entry || this.pendingRefresh.has(dn)) return;
       const children = cookie && entry.children ? [...entry.children] : [];
       const added: Record<string, NodeEntry> = {};
       for (const node of page.nodes) {
@@ -138,9 +153,11 @@ export class TreeModel {
         entry.expanded = false;
       }
     } catch (err) {
-      entry.error = toCmdError(err).message;
+      if (this.nodes[dn] === entry && !this.pendingRefresh.has(dn))
+        entry.error = toCmdError(err).message;
     } finally {
       entry.loading = false;
+      if (this.nodes[dn] === entry && this.pendingRefresh.delete(dn)) await this.refresh(dn);
     }
   }
 
@@ -191,6 +208,7 @@ class Workspace {
   profiles = $state<ConnectionProfile[]>([]);
   tabs = $state<ConnectionTab[]>([]);
   activeId = $state<string | null>(null);
+  connectingId = $state<string | null>(null);
   schemas = $state.raw<Record<string, SchemaOverview>>({});
   active = $derived(this.tabs.find((t) => t.profile.id === this.activeId) ?? null);
 
@@ -211,26 +229,41 @@ class Workspace {
     this.profiles = this.profiles.filter((p) => p.id !== profileId);
   }
 
-  async open(profileId: string): Promise<void> {
+  /**
+   * Opens a profile in a tab. If not already open, connects FIRST so failures keep the user
+   * on their current page instead of stranding them on an empty error screen.
+   */
+  async open(profileId: string): Promise<string | null> {
     const existing = this.tabs.find((t) => t.profile.id === profileId);
     if (existing) {
       this.activeId = profileId;
       if (existing.status === 'error') await this.reconnect(profileId);
-      return;
+      return existing.error;
     }
     const profile = this.profiles.find((p) => p.id === profileId);
-    if (!profile) return;
-    this.tabs.push({
-      profile,
-      server: null,
-      status: 'connecting',
-      error: null,
-      tree: new TreeModel(profileId),
-      selectedDn: null,
-      recentDns: [],
-    });
-    this.activeId = profileId;
-    await this.reconnect(profileId);
+    if (!profile) return 'Unknown connection profile';
+    this.connectingId = profileId;
+    try {
+      const server = await api.connect(profileId);
+      const tree = new TreeModel(profileId);
+      tree.setRoots(server.roots);
+      this.schemas = withoutKey(this.schemas, profileId);
+      this.tabs.push({
+        profile,
+        server,
+        status: 'connected',
+        error: null,
+        tree,
+        selectedDn: null,
+        recentDns: [],
+      });
+      this.activeId = profileId;
+      return null;
+    } catch (err) {
+      return toCmdError(err).message;
+    } finally {
+      if (this.connectingId === profileId) this.connectingId = null;
+    }
   }
 
   async reconnect(profileId: string): Promise<void> {

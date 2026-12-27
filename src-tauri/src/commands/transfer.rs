@@ -8,11 +8,52 @@ use crate::search::{self, ExportError};
 use crate::storage::AppStorage;
 use dashmap::DashMap;
 use std::io::BufWriter;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
+
+fn staged_file(path: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    tempfile::NamedTempFile::new_in(parent)
+}
+
+fn publish_file(file: tempfile::NamedTempFile, path: &Path) -> std::io::Result<()> {
+    file.persist(path).map(|_| ()).map_err(|err| err.error)
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn abandoned_output_preserves_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export.ldif");
+        std::fs::write(&path, "original").unwrap();
+        {
+            let mut staged = staged_file(&path).unwrap();
+            staged.write_all(b"partial").unwrap();
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    }
+
+    #[test]
+    fn published_output_replaces_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export.ldif");
+        std::fs::write(&path, "original").unwrap();
+        let mut staged = staged_file(&path).unwrap();
+        staged.write_all(b"complete").unwrap();
+        publish_file(staged, &path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"complete");
+    }
+}
 
 pub struct StoredPlan {
     conn_id: String,
@@ -97,7 +138,9 @@ pub async fn save_text_file(
     let Some(path) = pick_save_path(&app, &default_name, label, &[extension]).await? else {
         return Ok(None);
     };
-    std::fs::write(&path, content.as_bytes())?;
+    let mut file = staged_file(&path)?;
+    std::io::Write::write_all(&mut file, content.as_bytes())?;
+    publish_file(file, &path)?;
     Ok(Some(path.display().to_string()))
 }
 
@@ -117,13 +160,17 @@ pub async fn export_ldif(
     let Some(path) = pick_save_path(&app, &default_name, "LDIF", &["ldif"]).await? else {
         return Ok(None);
     };
-    let mut writer = BufWriter::new(std::fs::File::create(&path)?);
+    let mut file = staged_file(&path)?;
     let scope = if subtree {
         SearchScope::Subtree
     } else {
         SearchScope::Base
     };
-    let count = search::export_ldif(&pool, &conn_id, &base_dn, scope, &mut writer).await?;
+    let count = {
+        let mut writer = BufWriter::new(file.as_file_mut());
+        search::export_ldif(&pool, &conn_id, &base_dn, scope, &mut writer).await?
+    };
+    publish_file(file, &path)?;
     Ok(Some(ExportSummary {
         path: path.display().to_string(),
         count,

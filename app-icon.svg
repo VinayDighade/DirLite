@@ -1,10 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" rx="220" fill="#1e3a8a"/>
-  <g fill="none" stroke="#f8fafc" stroke-width="56" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="392" y="176" width="240" height="160" rx="32"/>
-    <path d="M512 336v120M272 456h480M272 456v120M512 456v120M752 456v120"/>
-    <rect x="172" y="576" width="200" height="140" rx="28"/>
-    <rect x="412" y="576" width="200" height="140" rx="28"/>
-    <rect x="652" y="576" width="200" height="140" rx="28"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="folder-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded-square base -->
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="url(#bg-grad)"/>
+  <rect x="16" y="16" width="992" height="992" rx="210" fill="none" stroke="#BFDBFE" stroke-opacity="0.12" stroke-width="8"/>
+
+  <!-- Folder Back Tab -->
+  <path d="M176 284 C176 244 208 212 248 212 L408 212 C432 212 454 224 468 244 L502 292 L176 292 Z" fill="#3B82F6"/>
+
+  <!-- Folder Main Body -->
+  <rect x="176" y="280" width="672" height="516" rx="76" fill="url(#folder-grad)" stroke="#3B82F6" stroke-width="36"/>
+  <!-- Subtle top inner highlight -->
+  <path d="M252 300 L772 300" stroke="#BFDBFE" stroke-opacity="0.35" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Connected Directory Tree (4 nodes) -->
+  <g fill="none" stroke="#3B82F6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M356 444 L356 644 C356 668 374 684 398 684 L656 684"/>
+    <path d="M356 544 L556 544"/>
   </g>
+
+  <!-- Root Node -->
+  <circle cx="356" cy="436" r="54" fill="#BFDBFE"/>
+  <!-- Mid Branch Node -->
+  <circle cx="568" cy="544" r="46" fill="#3B82F6"/>
+  <!-- Leaf Accent Node (Cyan) -->
+  <circle cx="672" cy="684" r="52" fill="#22D3EE"/>
+  <!-- Corner Anchor Node -->
+  <circle cx="356" cy="684" r="32" fill="#3B82F6"/>
 </svg>

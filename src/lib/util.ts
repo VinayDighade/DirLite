@@ -74,9 +74,32 @@ function findAttr(hit: SearchHit, name: string): string[] | undefined {
   return key ? hit.attributes[key] : undefined;
 }
 
+export function uniqueAttributes(names: string[]): string[] {
+  const seen = new Set<string>();
+  return names.filter((name) => {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Compare unordered values while accounting for duplicates. */
+export function sameValues(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const counts = new Map<string, number>();
+  for (const value of b) counts.set(value, (counts.get(value) ?? 0) + 1);
+  for (const value of a) {
+    const count = counts.get(value) ?? 0;
+    if (count === 0) return false;
+    counts.set(value, count - 1);
+  }
+  return true;
+}
+
 export function resultColumns(hits: SearchHit[], requested: string[]): string[] {
   const explicit = requested.filter((a) => a !== '*' && a !== '+' && a !== '1.1');
-  if (explicit.length > 0) return explicit;
+  if (explicit.length > 0) return uniqueAttributes(explicit);
   return Array.from(new Set(hits.flatMap((h) => Object.keys(h.attributes))))
     .sort((a, b) => a.localeCompare(b))
     .slice(0, 50);
@@ -99,4 +122,19 @@ export function withoutKey<T>(record: Record<string, T>, key: string): Record<st
   const copy = { ...record };
   delete copy[key];
   return copy;
+}
+
+/** Escape-aware split: `cn=Doe\, Jane,ou=People` gives two parts (G3.5). */
+export function splitDn(dn: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  for (let i = 0; i < dn.length; i++) {
+    if (dn[i] === '\\' && i + 1 < dn.length) current += dn[i] + dn[++i];
+    else if (dn[i] === ',') {
+      parts.push(current.trimStart());
+      current = '';
+    } else current += dn[i];
+  }
+  parts.push(current.trimStart());
+  return parts.filter(Boolean);
 }

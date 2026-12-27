@@ -108,14 +108,14 @@ See [docs/architecture.md](docs/architecture.md) for sequence diagrams, state ma
 
 ### Prerequisites
 - **Rust** `>= 1.94` (2024 edition)
-- **Node.js** `>= 20.19` and `npm`
+- **Node.js** `24` (recommended, matching CI) and `npm`
 - **Linux system packages:** `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libdbus-1-dev`, `libssl-dev`, `pkg-config`, `patchelf`
 - **Docker** (optional, for the local OpenLDAP + MegaCorp integration lab)
 
 ### Run in Development
 
 ```bash
-npm install
+npm ci
 npm run tauri dev
 ```
 
@@ -123,8 +123,11 @@ npm run tauri dev
 
 ```bash
 # Frontend type & Svelte checks
+npm run format:check
 npm run check
 npm run build
+npm run test:ui
+npm run test:perf
 
 # Rust format, lint, and unit tests
 cd src-tauri
@@ -151,6 +154,7 @@ cargo test --no-fail-fast -- --ignored --test-threads=1
 - [Keyboard Shortcuts](docs/shortcuts.md) — Complete shortcut reference for macOS, Windows, and Linux.
 - [Security Model](docs/security.md) — Read-Only Lock enforcement, TLS, secrets storage, IPC ACLs, and LDIF/CSV hardening.
 - [Development & CI/CD](docs/development.md) — Environment setup, Docker lab, testing, cross-OS builds, and troubleshooting.
+- [Release Strategy](docs/releasing.md) — Free distribution, release tags, and platform limitations.
 - [Contributing](CONTRIBUTING.md) — Contribution guidelines and verification checklist.
 
 ---
@@ -169,4 +173,4 @@ Core LDAP & AD browsing, editing, search, LDIF import/export, audit/undo, and cr
 
 ## Notes for Publishing
 
-Before making this repository public, choose and add a `LICENSE` file and configure code-signing secrets for GitHub Releases (see [docs/development.md](docs/development.md#release-builds--signing)).
+Before making this repository public, choose and add a `LICENSE` file. See the [Release Strategy](docs/releasing.md) for distribution details.

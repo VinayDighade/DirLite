@@ -70,28 +70,41 @@
 <svelte:window onkeydown={onKeydown} />
 
 <aside
-  class="fixed inset-y-0 right-0 z-30 flex w-[520px] max-w-full flex-col border-l border-zinc-300 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-950"
+  class="fixed inset-y-0 right-0 z-30 flex w-[520px] max-w-full flex-col border-l border-line bg-surface shadow-pop"
   aria-label="Audit log"
 >
-  <header class="flex items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
+  <header class="flex items-center gap-2 border-b border-line px-3 py-2">
     <h2 class="flex-1 text-sm font-semibold">Audit log</h2>
     <button type="button" class="btn btn-ghost px-1.5" aria-label="Reload audit log" onclick={load}>
       <RefreshCw size={14} class={loading ? 'animate-spin' : ''} />
     </button>
-    <button type="button" class="btn btn-ghost px-1.5" aria-label="Close audit log" onclick={onclose}><X size={14} /></button>
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5"
+      aria-label="Close audit log"
+      onclick={onclose}
+    >
+      <X size={14} />
+    </button>
   </header>
-  {#if error}<p class="selectable px-3 py-2 text-red-600">{error}</p>{/if}
+  {#if error}<p class="selectable px-3 py-2 text-danger">{error}</p>{/if}
   <ul class="min-h-0 flex-1 overflow-auto">
     {#each entries as entry (entry.id)}
-      <li class="border-b border-zinc-100 px-3 py-2 dark:border-zinc-800/60">
+      <li class="border-b border-line px-3 py-2">
         <div class="flex items-center gap-2">
-          <button type="button" class="min-w-0 flex-1 text-left" onclick={() => (expanded = expanded === entry.id ? null : entry.id)}>
-            <span class="badge bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{entry.operation}</span>
-            <span class="ml-1 text-xs text-zinc-500">{entry.timestampUtc} UTC</span>
-            <span class="block truncate font-mono text-xs" title={entry.targetDn}>{entry.targetDn}</span>
+          <button
+            type="button"
+            class="min-w-0 flex-1 text-left"
+            onclick={() => (expanded = expanded === entry.id ? null : entry.id)}
+          >
+            <span class="badge bg-elevated text-fg">{entry.operation}</span>
+            <span class="ml-1 text-xs text-muted">{entry.timestampUtc} UTC</span>
+            <span class="block truncate font-mono text-xs" title={entry.targetDn}>
+              {entry.targetDn}
+            </span>
           </button>
           {#if entry.undone}
-            <span class="text-xs text-zinc-500">undone</span>
+            <span class="text-xs text-muted">undone</span>
           {:else if entry.undoAvailable}
             <button
               type="button"
@@ -105,11 +118,14 @@
           {/if}
         </div>
         {#if expanded === entry.id}
-          <pre class="selectable mt-2 max-h-60 overflow-auto rounded bg-zinc-50 p-2 font-mono text-[11px] dark:bg-zinc-900">{entry.diffLdif}</pre>
+          <pre
+            class="selectable mt-2 max-h-60 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{entry.diffLdif}</pre>
         {/if}
       </li>
     {/each}
-    {#if entries.length === 0 && !loading}<li class="px-3 py-4 text-zinc-500">No changes recorded for this connection.</li>{/if}
+    {#if entries.length === 0 && !loading}<li class="px-3 py-4 text-muted">
+        No changes recorded for this connection.
+      </li>{/if}
   </ul>
 </aside>
 
