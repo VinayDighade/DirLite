@@ -2,10 +2,10 @@
 
 ## Prerequisites
 
-| Tool | Minimum Version |
+| Tool | Version |
 |---|---|
 | Rust (`rustup`) | `1.94` (2024 edition) |
-| Node.js | `20.19` |
+| Node.js | `24` recommended, matching CI |
 | npm | Bundled with Node |
 | Docker + Compose v2 | Optional (for integration tests) |
 
@@ -27,7 +27,7 @@ sudo apt-get install -y \
 ## Local Development
 
 ```bash
-npm install
+npm ci
 npm run tauri dev
 ```
 
@@ -46,8 +46,11 @@ Always run these before opening a pull request:
 
 ```bash
 # Frontend
+npm run format:check
 npm run check
 npm run build
+npm run test:ui
+npm run test:perf
 
 # Backend (note: dist/ must exist for tauri::generate_context!)
 cd src-tauri
@@ -69,7 +72,7 @@ cargo test
 
 ### Start the Lab
 ```bash
-docker compose -f docker-compose.test.yml up -d
+docker compose -f docker-compose.test.yml up -d --wait
 docker compose -f docker-compose.test.yml ps
 ```
 
@@ -87,27 +90,32 @@ docker compose -f docker-compose.test.yml down -v
 
 ---
 
+## Application Icons
+
+The source artwork is [app-icon.svg](../app-icon.svg). It depicts a blue folder and directory tree on a dark background. Tauri uses the generated desktop assets in `src-tauri/icons/`, as listed in `src-tauri/tauri.conf.json`.
+
+To regenerate the platform assets from the repository root, run
+
+```bash
+npm run tauri -- icon app-icon.svg
+```
+
+Review the generated files before committing. UI controls and tree icons use `@lucide/svelte` components in the Svelte source.
+
 ## Continuous Integration (`.github/workflows/ci.yml`)
 
-Every push to `main` and every pull request runs:
+Every push to `main` and every pull request runs the following. Frontend builds use Node.js 24, with `actions/checkout@v5` and `actions/setup-node@v5`.
 1. **`frontend`:** `npm ci`, `npm run check`, `npm run build`
 2. **`rust` (Ubuntu, macOS, Windows):** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
 3. **`integration`:** starts `docker-compose.test.yml` and executes `cargo test -- --ignored --test-threads=1`
 
 ---
 
-## Release Builds & Signing
+## Release Builds
 
-`.github/workflows/release.yml` builds draft GitHub releases on `v*` tags (or manual `workflow_dispatch`):
-- **macOS:** Universal (`aarch64` + `x86_64`) `.app` / `.dmg`
-- **Windows:** `x64` and `arm64` `.msi` / `.exe` (NSIS)
-- **Linux:** `.deb`, `.rpm`, `.AppImage`
+The release workflow builds draft GitHub releases for version tags. Windows x64, Linux x64, and Apple Silicon macOS are the release targets. Installer size checks run before the draft is created.
 
-A size-budget check enforces **< 15 MB** for `.dmg`, `.msi`, `.exe`, `.deb`, and `.rpm` (`.AppImage` is exempt because it bundles its runtime).
-
-### Signing Secrets
-- **macOS notarization:** `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`.
-- **Windows code signing:** configure `bundle.windows.certificateThumbprint` (or `signCommand`) in `src-tauri/tauri.conf.json`.
+See [Release Strategy](releasing.md) for the platform matrix, release steps, and distribution limitations.
 
 ---
 

@@ -186,7 +186,7 @@ dirlite/
 │   │   └── commands/          # Thin Tauri IPC wrappers & CmdError mapping
 │   └── tests/                 # Docker integration test suites (Phases 1–4)
 ├── testdata/openldap-seed/    # Seed LDIF for local OpenLDAP lab
-├── docker-compose.test.yml    # Local OpenLDAP (:20389) + 389ds (:21389) lab
+├── docker-compose.test.yml    # Local OpenLDAP (:20389) + MegaCorp (:22389) lab
 ├── app-icon.svg               # Source icon for Tauri icon generation
 ├── package.json
 ├── svelte.config.js           # runes: true enforced globally
