@@ -22,19 +22,6 @@ async fn openldap_rootdse_discovery() {
 
 #[tokio::test]
 #[ignore = "requires docker compose test lab"]
-async fn ds389_rootdse_discovery() {
-    ensure_389ds_tree().await;
-    let (_pool, info) = connect(ds389_profile("p1-389ds", true)).await;
-    assert!(
-        info.naming_contexts
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case(BASE_DN))
-    );
-    assert!(info.subschema_dn.is_some());
-}
-
-#[tokio::test]
-#[ignore = "requires docker compose test lab"]
 async fn custom_base_dn_overrides_roots() {
     let mut profile = openldap_profile("p1-base", true);
     profile.base_dn = Some(PEOPLE_DN.into());

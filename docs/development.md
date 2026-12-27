@@ -65,7 +65,7 @@ cargo test
 | Server | LDAP Port | LDAPS Port | Bind DN | Password |
 |---|---|---|---|---|
 | **OpenLDAP** (`osixia/openldap:1.5.0`) | `20389` | `20636` | `cn=admin,dc=corp,dc=local` | `admin` |
-| **389ds** (`389ds/dirsrv:3.1`) | `21389` | `21636` | `cn=Directory Manager` | `admin` |
+| **MegaCorp** (`osixia/openldap:1.5.0`) | `22389` | `22636` | `cn=admin,dc=megacorp,dc=example` | `admin` |
 
 ### Start the Lab
 ```bash
@@ -73,10 +73,6 @@ docker compose -f docker-compose.test.yml up -d
 docker compose -f docker-compose.test.yml ps
 ```
 
-If 389ds does not yet advertise the `dc=corp,dc=local` backend suffix:
-```bash
-docker exec dirlite-389ds dsconf localhost backend create --suffix "dc=corp,dc=local" --be-name userRoot --create-suffix
-```
 
 ### Run All Integration Tests (Phases 1–4)
 ```bash
@@ -120,9 +116,8 @@ A size-budget check enforces **< 15 MB** for `.dmg`, `.msi`, `.exe`, `.deb`, and
 | Symptom | Cause / Fix |
 |---|---|
 | `frontendDist "../dist" doesn't exist` during `cargo check` | Run `npm run build` once before `cargo check` |
-| `389ds` returns `rc=32 No such object` on root add | Create the backend suffix with `dsconf localhost backend create --suffix "dc=corp,dc=local" --be-name userRoot --create-suffix` |
 | OpenLDAP seed entries missing | Seed runs only on first container start; run `docker compose -f docker-compose.test.yml down -v && up -d` |
 | `TLS handshake failed` on AD LDAPS | Add your corporate CA PEM in the connection settings or install it in the OS trust store |
 | `Invalid credentials (49): data 52e` | Wrong AD password (`52e`), expired (`532`), disabled (`533`), or locked (`775`) |
 | Stored password unreadable after env change | Re-enter the password in the connection settings (re-saves to keyring/vault) |
-| Ports `20389` / `21389` already in use | Stop the conflicting service or update `docker-compose.test.yml` and `src-tauri/tests/common/mod.rs` |
+| Ports `20389` / `22389` already in use | Stop the conflicting service or update `docker-compose.test.yml` and `src-tauri/tests/common/mod.rs` |

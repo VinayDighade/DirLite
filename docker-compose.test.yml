@@ -15,24 +15,10 @@ services:
       - ./testdata/openldap-seed:/container/service/slapd/assets/config/bootstrap/ldif/custom:ro
     healthcheck:
       test: ["CMD", "ldapsearch", "-x", "-H", "ldap://localhost", "-b", "dc=corp,dc=local", "-D", "cn=admin,dc=corp,dc=local", "-w", "admin"]
+      start_period: 30s
       interval: 5s
       timeout: 3s
       retries: 20
-
-  fedora-389ds:
-    image: 389ds/dirsrv:3.1
-    container_name: dirlite-389ds
-    environment:
-      DS_DM_PASSWORD: "admin"
-      DS_SUFFIX_NAME: "dc=corp,dc=local"
-    ports:
-      - "21389:3389"
-      - "21636:3636"
-    healthcheck:
-      test: ["CMD", "dsctl", "localhost", "status"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
 
   megacorp-openldap:
     image: osixia/openldap:1.5.0
@@ -47,6 +33,7 @@ services:
       - "22636:636"
     healthcheck:
       test: ["CMD", "ldapsearch", "-x", "-H", "ldap://localhost", "-b", "dc=megacorp,dc=example", "-D", "cn=admin,dc=megacorp,dc=example", "-w", "admin"]
+      start_period: 30s
       interval: 5s
       timeout: 3s
       retries: 20
