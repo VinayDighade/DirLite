@@ -29,6 +29,7 @@
   const ROW_HEIGHT = 28;
   let scrollEl = $state<HTMLDivElement | null>(null);
   let focusIndex = $state(0);
+  let focusAnchor: string | null = null;
   const rows = $derived(tree.rows);
 
   const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
@@ -39,12 +40,29 @@
   });
 
   $effect(() => {
-    const count = rows.length;
+    const currentRows = rows;
+    const count = currentRows.length;
     untrack(() => {
       $virtualizer.setOptions({ count });
-      if (focusIndex >= count) focusIndex = Math.max(0, count - 1);
+      const previous = focusIndex;
+      const anchored =
+        focusAnchor === null ? -1 : currentRows.findIndex((row) => rowKey(row) === focusAnchor);
+      setFocus(anchored >= 0 ? anchored : Math.max(0, Math.min(previous, count - 1)));
+      if (previous !== focusIndex && document.activeElement === scrollEl && count > 0) {
+        $virtualizer.scrollToIndex(focusIndex, { align: 'auto' });
+      }
     });
   });
+
+  function rowKey(row: TreeRow): string {
+    return row.kind === 'node' ? 'node:' + row.dn : row.kind + ':' + row.parent;
+  }
+
+  function setFocus(index: number) {
+    focusIndex = index;
+    const row = rows[index];
+    focusAnchor = row ? rowKey(row) : null;
+  }
 
   const icons = {
     domain: Globe,
@@ -78,14 +96,14 @@
   }
 
   function moveFocus(next: number) {
-    focusIndex = next;
+    setFocus(next);
     $virtualizer.scrollToIndex(next, { align: 'auto' });
   }
 
   function activate(index: number) {
     const row = rows[index];
     if (!row) return;
-    focusIndex = index;
+    setFocus(index);
     if (row.kind === 'node') onselect(row.dn);
     else if (row.kind === 'more') void tree.loadMore(row.parent);
     else if (row.kind === 'error') void tree.refresh(row.parent);
@@ -112,7 +130,10 @@
     const count = rows.length;
     if (count === 0) return;
     const row = rows[focusIndex];
-    const pageRows = Math.max(1, Math.floor((scrollEl?.clientHeight ?? ROW_HEIGHT * 10) / ROW_HEIGHT) - 1);
+    const pageRows = Math.max(
+      1,
+      Math.floor((scrollEl?.clientHeight ?? ROW_HEIGHT * 10) / ROW_HEIGHT) - 1,
+    );
     switch (e.key) {
       case 'ArrowDown':
         moveFocus(Math.min(count - 1, focusIndex + 1));
@@ -208,14 +229,19 @@
             tabindex="-1"
             aria-level={row.depth + 1}
             aria-selected={row.kind === 'node' && row.dn === selectedDn}
-            aria-expanded={entry && entry.node.hasChildren && !entry.node.isReferral ? entry.expanded : undefined}
+            aria-expanded={entry && entry.node.hasChildren && !entry.node.isReferral
+              ? entry.expanded
+              : undefined}
             class="absolute left-0 top-0 flex w-full cursor-default items-center gap-1 whitespace-nowrap pr-2 font-mono text-[12px] {item.index ===
             focusIndex
               ? 'ring-1 ring-inset ring-accent/60'
               : ''} {row.kind === 'node' && row.dn === selectedDn
               ? 'bg-elevated shadow-[inset_2px_0_0_var(--accent)]'
               : 'hover:bg-elevated'}"
-            style="height: {item.size}px; transform: translateY({item.start}px); padding-left: {6 + row.depth * 16}px; background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 16px); background-size: {row.depth * 16}px 100%; background-position: 13px 0; background-repeat: no-repeat;"
+            style="height: {item.size}px; transform: translateY({item.start}px); padding-left: {6 +
+              row.depth *
+                16}px; background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 16px); background-size: {row.depth *
+              16}px 100%; background-position: 13px 0; background-repeat: no-repeat;"
             onclick={() => {
               scrollEl?.focus();
               activate(item.index);
@@ -224,7 +250,7 @@
             oncontextmenu={(e) => {
               e.preventDefault();
               if (row.kind !== 'node') return;
-              focusIndex = item.index;
+              setFocus(item.index);
               onselect(row.dn);
               onopenmenu(row.dn, e.clientX, e.clientY);
             }}
@@ -234,8 +260,8 @@
               <button
                 type="button"
                 tabindex="-1"
-                class="flex h-4 w-4 shrink-0 items-center justify-center text-subtle {entry.node.hasChildren &&
-                !entry.node.isReferral
+                class="flex h-4 w-4 shrink-0 items-center justify-center text-subtle {entry.node
+                  .hasChildren && !entry.node.isReferral
                   ? ''
                   : 'invisible'}"
                 aria-label={entry.expanded ? 'Collapse' : 'Expand'}
@@ -249,7 +275,11 @@
               <Icon size={14} class="shrink-0 {iconColor[entry.node.iconType] ?? 'text-subtle'}" />
               <span class="truncate" title={entry.node.dn}>{entry.node.rdn}</span>
               {#if entry.node.isReferral}
-                <span class="badge ml-auto border border-ico-referral/30 bg-ico-referral/15 text-ico-referral">REF</span>
+                <span
+                  class="badge ml-auto border border-ico-referral/30 bg-ico-referral/15 text-ico-referral"
+                >
+                  REF
+                </span>
               {/if}
             {:else if row.kind === 'more'}
               <span class="pl-5 text-accent">Load more…</span>
@@ -259,7 +289,9 @@
             {:else if row.kind === 'truncated'}
               <span class="pl-5 text-warn">Size limit reached — narrow the view with Search</span>
             {:else if row.kind === 'error'}
-              <span class="truncate pl-5 text-danger" title={row.message}>Failed: {row.message} — click to retry</span>
+              <span class="truncate pl-5 text-danger" title={row.message}>
+                Failed: {row.message} — click to retry
+              </span>
             {/if}
           </div>
         {/if}

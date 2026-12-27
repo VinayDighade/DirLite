@@ -78,17 +78,30 @@
     <button type="button" class="btn btn-ghost px-1.5" aria-label="Reload audit log" onclick={load}>
       <RefreshCw size={14} class={loading ? 'animate-spin' : ''} />
     </button>
-    <button type="button" class="btn btn-ghost px-1.5" aria-label="Close audit log" onclick={onclose}><X size={14} /></button>
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5"
+      aria-label="Close audit log"
+      onclick={onclose}
+    >
+      <X size={14} />
+    </button>
   </header>
   {#if error}<p class="selectable px-3 py-2 text-danger">{error}</p>{/if}
   <ul class="min-h-0 flex-1 overflow-auto">
     {#each entries as entry (entry.id)}
       <li class="border-b border-line px-3 py-2">
         <div class="flex items-center gap-2">
-          <button type="button" class="min-w-0 flex-1 text-left" onclick={() => (expanded = expanded === entry.id ? null : entry.id)}>
+          <button
+            type="button"
+            class="min-w-0 flex-1 text-left"
+            onclick={() => (expanded = expanded === entry.id ? null : entry.id)}
+          >
             <span class="badge bg-elevated text-fg">{entry.operation}</span>
             <span class="ml-1 text-xs text-muted">{entry.timestampUtc} UTC</span>
-            <span class="block truncate font-mono text-xs" title={entry.targetDn}>{entry.targetDn}</span>
+            <span class="block truncate font-mono text-xs" title={entry.targetDn}>
+              {entry.targetDn}
+            </span>
           </button>
           {#if entry.undone}
             <span class="text-xs text-muted">undone</span>
@@ -105,11 +118,14 @@
           {/if}
         </div>
         {#if expanded === entry.id}
-          <pre class="selectable mt-2 max-h-60 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{entry.diffLdif}</pre>
+          <pre
+            class="selectable mt-2 max-h-60 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{entry.diffLdif}</pre>
         {/if}
       </li>
     {/each}
-    {#if entries.length === 0 && !loading}<li class="px-3 py-4 text-muted">No changes recorded for this connection.</li>{/if}
+    {#if entries.length === 0 && !loading}<li class="px-3 py-4 text-muted">
+        No changes recorded for this connection.
+      </li>{/if}
   </ul>
 </aside>
 

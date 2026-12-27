@@ -92,7 +92,8 @@ export interface SearchSummary {
   elapsedMs: number;
 }
 
-export type SearchEvent = { type: 'batch'; hits: SearchHit[] } | { type: 'done'; summary: SearchSummary };
+export type SearchEvent =
+  { type: 'batch'; hits: SearchHit[] } | { type: 'done'; summary: SearchSummary };
 
 export interface SavedSearch {
   id: string;

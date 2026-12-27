@@ -1,6 +1,22 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BookOpen, History, LayoutGrid, LoaderCircle, Lock, LockOpen, Monitor, Moon, Pencil, Plug, Plus, Search, Sun, Trash2, X } from '@lucide/svelte';
+  import {
+    BookOpen,
+    History,
+    LayoutGrid,
+    LoaderCircle,
+    Lock,
+    LockOpen,
+    Monitor,
+    Moon,
+    Pencil,
+    Plug,
+    Plus,
+    Search,
+    Sun,
+    Trash2,
+    X,
+  } from '@lucide/svelte';
   import AuditDrawer from './lib/components/AuditDrawer.svelte';
   import CommandPalette, { type PaletteCommand } from './lib/components/CommandPalette.svelte';
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
@@ -19,7 +35,13 @@
   import { api, toCmdError } from './lib/ipc';
   import { workspace } from './lib/state.svelte';
   import { getThemeMode, nextThemeMode, setThemeMode } from './lib/theme';
-  import type { ApplyReport, ConnectionProfile, ImportPlanView, MenuItem, SavedSearch } from './lib/types';
+  import type {
+    ApplyReport,
+    ConnectionProfile,
+    ImportPlanView,
+    MenuItem,
+    SavedSearch,
+  } from './lib/types';
   import { MOD_LABEL, copyText, modKey } from './lib/util';
 
   let editing = $state<{ profile: ConnectionProfile | null } | null>(null);
@@ -54,7 +76,9 @@
 
   const tab = $derived(workspace.active);
   const connected = $derived(tab?.status === 'connected');
-  const selectedNode = $derived(tab?.selectedDn ? (tab.tree.nodes[tab.selectedDn]?.node ?? null) : null);
+  const selectedNode = $derived(
+    tab?.selectedDn ? (tab.tree.nodes[tab.selectedDn]?.node ?? null) : null,
+  );
   const openStatuses = $derived(
     Object.fromEntries(workspace.tabs.map((t) => [t.profile.id, t.status])),
   );
@@ -172,7 +196,11 @@
       y: e.clientY,
       items: [
         { label: `Reconnect ${name}`, action: () => void workspace.reconnect(profileId) },
-        { label: 'Close tab', shortcut: `${MOD_LABEL}⇧W`, action: () => void workspace.close(profileId) },
+        {
+          label: 'Close tab',
+          shortcut: `${MOD_LABEL}⇧W`,
+          action: () => void workspace.close(profileId),
+        },
       ],
     };
   }
@@ -217,11 +245,15 @@
     }
   }
 
-  function refreshExpandedRoots() {
+  function refreshExpandedTree() {
     if (!tab) return;
-    for (const root of tab.tree.roots) {
-      if (tab.tree.nodes[root]?.expanded) void tab.tree.refresh(root);
-    }
+    const tree = tab.tree;
+    const expanded = Object.entries(tree.nodes)
+      .filter(([, entry]) => entry.expanded)
+      .map(([dn]) => dn);
+    void (async () => {
+      for (const dn of expanded) await tree.refresh(dn);
+    })();
     refreshKey += 1;
   }
 
@@ -229,9 +261,12 @@
     importPlan = null;
     const parts = [`Applied ${report.applied}`];
     if (report.skipped) parts.push(`skipped ${report.skipped}`);
-    if (report.failed) parts.push(`failed at #${report.failed.index + 1} (${report.failed.dn}): ${report.failed.message}`);
+    if (report.failed)
+      parts.push(
+        `failed at #${report.failed.index + 1} (${report.failed.dn}): ${report.failed.message}`,
+      );
     showToast(parts.join(' · '));
-    refreshExpandedRoots();
+    refreshExpandedTree();
   }
 
   function onCreated(dn: string) {
@@ -286,18 +321,37 @@
       x,
       y,
       items: [
-        { label: 'New child entry…', disabled: locked || referral, action: () => startNewEntry(dn) },
+        {
+          label: 'New child entry…',
+          disabled: locked || referral,
+          action: () => startNewEntry(dn),
+        },
         { label: 'Copy DN', shortcut: `${MOD_LABEL}⇧C`, action: () => copyDn(dn) },
         { label: 'Refresh children', shortcut: 'F5', action: () => void tab?.tree.refresh(dn) },
-        { label: 'Rename / Move…', shortcut: 'F2', disabled: locked || referral, action: () => startRename(dn) },
-        { label: 'Export entry as LDIF…', disabled: referral, action: () => void exportLdif(dn, false) },
+        {
+          label: 'Rename / Move…',
+          shortcut: 'F2',
+          disabled: locked || referral,
+          action: () => startRename(dn),
+        },
+        {
+          label: 'Export entry as LDIF…',
+          disabled: referral,
+          action: () => void exportLdif(dn, false),
+        },
         {
           label: 'Export subtree as LDIF…',
           shortcut: `${MOD_LABEL}⇧E`,
           disabled: referral,
           action: () => void exportLdif(dn, true),
         },
-        { label: 'Delete…', shortcut: 'Del', danger: true, disabled: locked || referral, action: () => startDelete(dn) },
+        {
+          label: 'Delete…',
+          shortcut: 'Del',
+          danger: true,
+          disabled: locked || referral,
+          action: () => startDelete(dn),
+        },
       ],
     };
   }
@@ -321,14 +375,40 @@
     if (current && current.status === 'connected') {
       const selected = current.selectedDn;
       commands.push(
-        { id: 'search', group: 'Actions', label: 'Search directory', hint: `${MOD_LABEL}⇧F`, run: () => (search = { preset: null }) },
-        { id: 'import', group: 'Actions', label: 'Import LDIF (dry run)…', hint: `${MOD_LABEL}I`, run: () => void startImport() },
-        { id: 'audit', group: 'Actions', label: 'Audit log & undo', hint: `${MOD_LABEL}⇧A`, run: () => (auditOpen = true) },
-        { id: 'schema', group: 'Actions', label: 'Open schema browser', hint: `${MOD_LABEL}⇧S`, run: () => (schemaOpen = true) },
+        {
+          id: 'search',
+          group: 'Actions',
+          label: 'Search directory',
+          hint: `${MOD_LABEL}⇧F`,
+          run: () => (search = { preset: null }),
+        },
+        {
+          id: 'import',
+          group: 'Actions',
+          label: 'Import LDIF (dry run)…',
+          hint: `${MOD_LABEL}I`,
+          run: () => void startImport(),
+        },
+        {
+          id: 'audit',
+          group: 'Actions',
+          label: 'Audit log & undo',
+          hint: `${MOD_LABEL}⇧A`,
+          run: () => (auditOpen = true),
+        },
+        {
+          id: 'schema',
+          group: 'Actions',
+          label: 'Open schema browser',
+          hint: `${MOD_LABEL}⇧S`,
+          run: () => (schemaOpen = true),
+        },
         {
           id: 'lock',
           group: 'Actions',
-          label: current.profile.readOnly ? 'Unlock connection for writing' : 'Lock connection (read-only)',
+          label: current.profile.readOnly
+            ? 'Unlock connection for writing'
+            : 'Lock connection (read-only)',
           hint: `${MOD_LABEL}L`,
           run: () => requestLockToggle(current.profile),
         },
@@ -349,9 +429,26 @@
       );
       if (selected) {
         commands.push(
-          { id: 'edit', group: 'Entry', label: 'Edit entry', hint: `${MOD_LABEL}E`, run: () => startEdit(selected) },
-          { id: 'new-child', group: 'Entry', label: 'New child entry…', run: () => startNewEntry(selected) },
-          { id: 'rename', group: 'Entry', label: 'Rename / move…', hint: 'F2', run: () => startRename(selected) },
+          {
+            id: 'edit',
+            group: 'Entry',
+            label: 'Edit entry',
+            hint: `${MOD_LABEL}E`,
+            run: () => startEdit(selected),
+          },
+          {
+            id: 'new-child',
+            group: 'Entry',
+            label: 'New child entry…',
+            run: () => startNewEntry(selected),
+          },
+          {
+            id: 'rename',
+            group: 'Entry',
+            label: 'Rename / move…',
+            hint: 'F2',
+            run: () => startRename(selected),
+          },
           {
             id: 'export-subtree',
             group: 'Entry',
@@ -359,8 +456,19 @@
             hint: `${MOD_LABEL}⇧E`,
             run: () => void exportLdif(selected, true),
           },
-          { id: 'delete', group: 'Entry', label: 'Delete entry…', run: () => startDelete(selected) },
-          { id: 'copy-dn', group: 'Entry', label: 'Copy DN', hint: `${MOD_LABEL}⇧C`, run: () => copyDn(selected) },
+          {
+            id: 'delete',
+            group: 'Entry',
+            label: 'Delete entry…',
+            run: () => startDelete(selected),
+          },
+          {
+            id: 'copy-dn',
+            group: 'Entry',
+            label: 'Copy DN',
+            hint: `${MOD_LABEL}⇧C`,
+            run: () => copyDn(selected),
+          },
         );
       }
       for (const saved of savedSearches) {
@@ -373,7 +481,12 @@
         });
       }
       for (const dn of current.recentDns) {
-        commands.push({ id: `recent:${dn}`, group: 'Recent', label: dn, run: () => workspace.select(dn) });
+        commands.push({
+          id: `recent:${dn}`,
+          group: 'Recent',
+          label: dn,
+          run: () => workspace.select(dn),
+        });
       }
     }
     return commands;
@@ -470,7 +583,12 @@
             ? 'rounded-t-sm border-x border-t-2 border-line border-t-accent bg-surface'
             : 'rounded-sm bg-elevated/50 text-muted hover:text-fg'}"
         >
-          <button type="button" class="flex items-center gap-1.5 px-2 py-1" oncontextmenu={(e) => openTabMenu(t.profile.id, t.profile.name, e)} onclick={() => (workspace.activeId = t.profile.id)}>
+          <button
+            type="button"
+            class="flex items-center gap-1.5 px-2 py-1"
+            oncontextmenu={(e) => openTabMenu(t.profile.id, t.profile.name, e)}
+            onclick={() => (workspace.activeId = t.profile.id)}
+          >
             <span
               class="h-2 w-2 rounded-full {t.status === 'connected'
                 ? 'bg-ok'
@@ -509,13 +627,34 @@
       <Search size={14} /> <span class="kbd">{MOD_LABEL}K</span>
     </button>
     {#if tab}
-      <button type="button" class="btn" disabled={!connected} title="Search ({MOD_LABEL}⇧F)" aria-label="Search" onclick={() => (search = { preset: null })}>
+      <button
+        type="button"
+        class="btn"
+        disabled={!connected}
+        title="Search ({MOD_LABEL}⇧F)"
+        aria-label="Search"
+        onclick={() => (search = { preset: null })}
+      >
         <Search size={14} /> <span class="max-[1100px]:hidden">Search</span>
       </button>
-      <button type="button" class="btn" disabled={!connected} title="Schema ({MOD_LABEL}⇧S)" aria-label="Schema" onclick={() => (schemaOpen = true)}>
+      <button
+        type="button"
+        class="btn"
+        disabled={!connected}
+        title="Schema ({MOD_LABEL}⇧S)"
+        aria-label="Schema"
+        onclick={() => (schemaOpen = true)}
+      >
         <BookOpen size={14} /> <span class="max-[1100px]:hidden">Schema</span>
       </button>
-      <button type="button" class="btn btn-ghost px-1.5" disabled={!connected} aria-label="Audit log" title="Audit log ({MOD_LABEL}⇧A)" onclick={() => (auditOpen = true)}>
+      <button
+        type="button"
+        class="btn btn-ghost px-1.5"
+        disabled={!connected}
+        aria-label="Audit log"
+        title="Audit log ({MOD_LABEL}⇧A)"
+        onclick={() => (auditOpen = true)}
+      >
         <History size={14} />
       </button>
     {/if}
@@ -532,7 +671,9 @@
       <div class="mx-1 h-4 w-px bg-line" aria-hidden="true"></div>
       <button
         type="button"
-        class="btn rounded-full {tab.profile.readOnly ? 'border-ok/40 bg-ok/10 text-ok' : 'border-warn/40 bg-warn/10 text-warn'}"
+        class="btn rounded-full {tab.profile.readOnly
+          ? 'border-ok/40 bg-ok/10 text-ok'
+          : 'border-warn/40 bg-warn/10 text-warn'}"
         title="Read-Only Lock ({MOD_LABEL}L)"
         aria-pressed={tab.profile.readOnly}
         onclick={() => tab && requestLockToggle(tab.profile)}
@@ -551,7 +692,9 @@
         </button>
       </div>
       {#if workspace.profiles.length === 0}
-        <p class="text-muted">No saved connections yet. Create one to start browsing a directory.</p>
+        <p class="text-muted">
+          No saved connections yet. Create one to start browsing a directory.
+        </p>
       {/if}
       {#each workspace.profiles as p (p.id)}
         <div class="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
@@ -576,10 +719,20 @@
               <Plug size={14} /> {openStatuses[p.id] ? 'Open' : 'Connect'}
             {/if}
           </button>
-          <button type="button" class="btn btn-ghost" aria-label="Edit {p.name}" onclick={() => (editing = { profile: p })}>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            aria-label="Edit {p.name}"
+            onclick={() => (editing = { profile: p })}
+          >
             <Pencil size={14} />
           </button>
-          <button type="button" class="btn btn-ghost" aria-label="Delete {p.name}" onclick={() => (confirmDeleteProfile = p)}>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            aria-label="Delete {p.name}"
+            onclick={() => (confirmDeleteProfile = p)}
+          >
             <Trash2 size={14} />
           </button>
         </div>
@@ -587,7 +740,10 @@
     </section>
   {:else}
     <div class="flex min-h-0 flex-1">
-      <aside class="flex shrink-0 flex-col border-r border-line bg-sidebar" style="width: {sidebarWidth}px">
+      <aside
+        class="flex shrink-0 flex-col border-r border-line bg-sidebar"
+        style="width: {sidebarWidth}px"
+      >
         <div class="min-h-0 flex-1">
           {#if tab.status === 'connected'}
             {#key tab.profile.id}
@@ -606,8 +762,18 @@
             <div class="flex flex-col gap-2 p-4">
               <p class="selectable text-danger">{tab.error}</p>
               <div class="flex gap-2">
-                <button type="button" class="btn" onclick={() => tab && workspace.reconnect(tab.profile.id)}>Retry</button>
-                <button type="button" class="btn" onclick={() => tab && (editing = { profile: tab.profile })}>
+                <button
+                  type="button"
+                  class="btn"
+                  onclick={() => tab && workspace.reconnect(tab.profile.id)}
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  onclick={() => tab && (editing = { profile: tab.profile })}
+                >
                   Edit connection
                 </button>
               </div>
@@ -615,8 +781,11 @@
           {/if}
         </div>
         {#if tab.server}
-          <div class="truncate border-t border-line bg-chrome px-3 py-1.5 font-mono text-[11px] text-subtle">
-            {tab.server.vendorName ?? 'LDAP'}{tab.server.supportsPagedResults ? ' · Paged' : ''} · {tab.tree.rows.length} rows shown
+          <div
+            class="truncate border-t border-line bg-chrome px-3 py-1.5 font-mono text-[11px] text-subtle"
+          >
+            {tab.server.vendorName ?? 'LDAP'}{tab.server.supportsPagedResults ? ' · Paged' : ''} · {tab
+              .tree.rows.length} rows shown
           </div>
         {/if}
       </aside>
@@ -628,7 +797,9 @@
       ></button>
       <main class="min-w-0 flex-1 overflow-hidden">
         {#if tab.status === 'connected' && tab.server && tab.server.roots.length === 0}
-          <p class="p-4 text-warn">No naming contexts advertised — set a Base DN in the connection settings.</p>
+          <p class="p-4 text-warn">
+            No naming contexts advertised — set a Base DN in the connection settings.
+          </p>
         {:else if tab.status === 'connected' && editingDn}
           {#key editingDn}
             <EntryEditor
@@ -659,8 +830,8 @@
           {/key}
         {:else if tab.server}
           <p class="p-4 text-muted">
-            {tab.server.vendorName ?? 'LDAP server'} · {tab.server.namingContexts.length} naming context(s). Select an entry in
-            the tree, or press <span class="kbd">{MOD_LABEL}K</span>.
+            {tab.server.vendorName ?? 'LDAP server'} · {tab.server.namingContexts.length} naming context(s).
+            Select an entry in the tree, or press <span class="kbd">{MOD_LABEL}K</span>.
           </p>
         {/if}
       </main>
@@ -681,11 +852,18 @@
 {/if}
 {#if connectError}
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div class="panel w-[460px] max-w-[calc(100vw-32px)] p-4" role="alertdialog" aria-modal="true" aria-labelledby="conn-err-title">
+    <div
+      class="panel w-[460px] max-w-[calc(100vw-32px)] p-4"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="conn-err-title"
+    >
       <h2 id="conn-err-title" class="mb-2 text-[14px] font-semibold text-danger">
         Could not connect to ‘{connectError.profile.name}’
       </h2>
-      <p class="selectable mb-4 rounded-[6px] border border-danger/30 bg-danger/10 p-3 font-mono text-[12px] text-danger">
+      <p
+        class="selectable mb-4 rounded-[6px] border border-danger/30 bg-danger/10 p-3 font-mono text-[12px] text-danger"
+      >
         {connectError.message}
       </p>
       <div class="flex justify-end gap-2">
@@ -733,14 +911,16 @@
   <SchemaModal connId={tab.profile.id} onclose={() => (schemaOpen = false)} />
 {/if}
 {#if search && tab && connected}
-  <SearchDrawer
-    connId={tab.profile.id}
-    defaultBase={tab.selectedDn ?? tab.server?.roots[0] ?? ''}
-    preset={search.preset}
-    onselect={(dn) => workspace.select(dn)}
-    onclose={() => (search = null)}
-    onnotify={showToast}
-  />
+  {#key tab.profile.id}
+    <SearchDrawer
+      connId={tab.profile.id}
+      defaultBase={tab.selectedDn ?? tab.server?.roots[0] ?? ''}
+      preset={search.preset}
+      onselect={(dn) => workspace.select(dn)}
+      onclose={() => (search = null)}
+      onnotify={showToast}
+    />
+  {/key}
 {/if}
 {#if auditOpen && tab}
   <AuditDrawer
@@ -748,21 +928,41 @@
     readOnly={tab.profile.readOnly}
     isActiveDirectory={tab.server?.isActiveDirectory ?? false}
     onclose={() => (auditOpen = false)}
-    onundone={refreshExpandedRoots}
+    onundone={refreshExpandedTree}
     onnotify={showToast}
   />
 {/if}
 {#if newEntryParent && tab}
-  <NewEntryModal connId={tab.profile.id} parentDn={newEntryParent} onclose={() => (newEntryParent = null)} oncreated={onCreated} />
+  <NewEntryModal
+    connId={tab.profile.id}
+    parentDn={newEntryParent}
+    onclose={() => (newEntryParent = null)}
+    oncreated={onCreated}
+  />
 {/if}
 {#if renameDn && tab}
-  <RenameModal connId={tab.profile.id} dn={renameDn} onclose={() => (renameDn = null)} ondone={onRenamed} />
+  <RenameModal
+    connId={tab.profile.id}
+    dn={renameDn}
+    onclose={() => (renameDn = null)}
+    ondone={onRenamed}
+  />
 {/if}
 {#if deleteDn && tab}
-  <DeleteConfirmModal connId={tab.profile.id} dn={deleteDn} onclose={() => (deleteDn = null)} ondone={onDeleted} />
+  <DeleteConfirmModal
+    connId={tab.profile.id}
+    dn={deleteDn}
+    onclose={() => (deleteDn = null)}
+    ondone={onDeleted}
+  />
 {/if}
 {#if importPlan && tab}
-  <LdifImportModal plan={importPlan} readOnly={tab.profile.readOnly} onclose={() => (importPlan = null)} onapplied={onImportApplied} />
+  <LdifImportModal
+    plan={importPlan}
+    readOnly={tab.profile.readOnly}
+    onclose={() => (importPlan = null)}
+    onapplied={onImportApplied}
+  />
 {/if}
 {#if confirmUnlock}
   <ConfirmDialog

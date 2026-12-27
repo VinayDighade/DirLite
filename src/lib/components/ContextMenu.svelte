@@ -50,6 +50,7 @@
         return;
     }
     e.preventDefault();
+    e.stopPropagation();
   }
 </script>
 
@@ -76,7 +77,8 @@
     <button
       type="button"
       role="menuitem"
-      class="flex w-full items-center justify-between px-3 py-1.5 text-left disabled:opacity-40 {i === active
+      class="flex w-full items-center justify-between px-3 py-1.5 text-left disabled:opacity-40 {i ===
+      active
         ? 'bg-elevated'
         : ''} {item.danger ? 'text-danger' : ''}"
       disabled={item.disabled}

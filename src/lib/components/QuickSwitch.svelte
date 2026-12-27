@@ -59,7 +59,9 @@
   class="panel fixed left-2 top-11 z-50 w-80 overflow-hidden"
 >
   <div class="border-b border-line p-2">
-    <div class="flex items-center gap-2 rounded-[6px] border border-line bg-chrome px-2 py-1 focus-within:border-accent">
+    <div
+      class="flex items-center gap-2 rounded-[6px] border border-line bg-chrome px-2 py-1 focus-within:border-accent"
+    >
       <Search size={13} class="shrink-0 text-subtle" />
       <input
         bind:this={input}

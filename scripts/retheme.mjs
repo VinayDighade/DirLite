@@ -8,12 +8,15 @@ const write = process.argv.includes('--write');
 
 // Exact strings that need a hand-picked result. Applied first.
 const SPECIAL = [
-  ['bg-zinc-900 px-3 py-2 text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900',
-   'border border-line bg-elevated px-3 py-2 text-fg shadow-pop'],
+  [
+    'bg-zinc-900 px-3 py-2 text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900',
+    'border border-line bg-elevated px-3 py-2 text-fg shadow-pop',
+  ],
   ['bg-white shadow-2xl', 'bg-surface shadow-pop'],
 ];
 
-const PALETTE = /^((?:[\w-]+:)*)(bg|text|border(?:-[trblxy])?|ring)-(zinc|red|emerald|amber|sky|violet|white)(?:-(\d+))?(\/\d+)?$/;
+const PALETTE =
+  /^((?:[\w-]+:)*)(bg|text|border(?:-[trblxy])?|ring)-(zinc|red|emerald|amber|sky|violet|white)(?:-(\d+))?(\/\d+)?$/;
 const TONE = { red: 'danger', emerald: 'ok', amber: 'warn', sky: 'accent', violet: 'ico-group' };
 
 function token(prop, color, shade, alpha) {
@@ -34,19 +37,26 @@ function convert(source) {
   let out = source;
   for (const [from, to] of SPECIAL) out = out.split(from).join(to);
   // A class token starts after a space, quote, backtick or brace.
-  return out.replace(/( ?)((?<![^\s"'`{}])(?:[\w-]+:)*(?:bg|text|border|ring)[\w/-]*)/g, (match, space, cls) => {
-    const m = cls.match(PALETTE);
-    if (!m) return match;
-    const [, prefix, prop, color, shade, alpha = ''] = m;
-    if (prefix.includes('dark:')) return ''; // the token already covers both themes
-    const next = token(prop, color, shade, alpha);
-    return next ? space + prefix + next : match;
-  });
+  return out.replace(
+    /( ?)((?<![^\s"'`{}])(?:[\w-]+:)*(?:bg|text|border|ring)[\w/-]*)/g,
+    (match, space, cls) => {
+      const m = cls.match(PALETTE);
+      if (!m) return match;
+      const [, prefix, prop, color, shade, alpha = ''] = m;
+      if (prefix.includes('dark:')) return ''; // the token already covers both themes
+      const next = token(prop, color, shade, alpha);
+      return next ? space + prefix + next : match;
+    },
+  );
 }
 
 function svelteFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? svelteFiles(join(dir, e.name)) : e.name.endsWith('.svelte') ? [join(dir, e.name)] : [],
+    e.isDirectory()
+      ? svelteFiles(join(dir, e.name))
+      : e.name.endsWith('.svelte')
+        ? [join(dir, e.name)]
+        : [],
   );
 }
 
@@ -54,7 +64,9 @@ let changed = 0;
 for (const file of svelteFiles('src')) {
   const before = readFileSync(file, 'utf8');
   const after = convert(before);
-  const left = after.match(/(?:[\w-]+:)*(?:bg|text|border|ring)(?:-[trblxy])?-(?:zinc|red|emerald|amber|sky|violet)-\d+/g);
+  const left = after.match(
+    /(?:[\w-]+:)*(?:bg|text|border|ring)(?:-[trblxy])?-(?:zinc|red|emerald|amber|sky|violet)-\d+/g,
+  );
   if (left) console.log(`CHECK ${file}: ${left.join(' ')}`);
   if (after === before) continue;
   changed++;

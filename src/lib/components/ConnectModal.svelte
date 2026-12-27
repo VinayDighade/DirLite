@@ -133,9 +133,16 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-  <div class="panel flex max-h-[calc(100vh-32px)] w-[560px] flex-col overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+  <div
+    class="panel flex max-h-[calc(100vh-32px)] w-[560px] flex-col overflow-hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="connect-title"
+  >
     <header class="border-b border-line px-4 py-3">
-      <h2 id="connect-title" class="text-[15px] font-semibold">{isNew ? 'New Connection' : 'Edit Connection'}</h2>
+      <h2 id="connect-title" class="text-[15px] font-semibold">
+        {isNew ? 'New Connection' : 'Edit Connection'}
+      </h2>
     </header>
 
     <form
@@ -146,13 +153,32 @@
       }}
     >
       <label for="c-name">Name</label>
-      <input id="c-name" class="input" bind:value={form.name} placeholder="Prod Active Directory" required />
+      <input
+        id="c-name"
+        class="input"
+        bind:value={form.name}
+        placeholder="Prod Active Directory"
+        required
+      />
 
       <label for="c-host">Host</label>
       <div class="flex gap-2">
-        <input id="c-host" class="input flex-1" bind:value={form.host} placeholder="ad.corp.local" required />
+        <input
+          id="c-host"
+          class="input flex-1"
+          bind:value={form.host}
+          placeholder="ad.corp.local"
+          required
+        />
         <label for="c-port" class="sr-only">Port</label>
-        <input id="c-port" class="input w-24" type="number" min="1" max="65535" bind:value={form.port} />
+        <input
+          id="c-port"
+          class="input w-24"
+          type="number"
+          min="1"
+          max="65535"
+          bind:value={form.port}
+        />
       </div>
 
       <label for="c-security">Security</label>
@@ -178,11 +204,15 @@
         id="c-ca"
         class="input h-16 font-mono text-[11px]"
         bind:value={form.customCaPem}
-        placeholder="-----BEGIN CERTIFICATE-----"
-      ></textarea>
+        placeholder="-----BEGIN CERTIFICATE-----"></textarea>
 
       <label for="c-bind">Bind DN</label>
-      <input id="c-bind" class="input" bind:value={form.bindDn} placeholder="Leave empty for anonymous bind" />
+      <input
+        id="c-bind"
+        class="input"
+        bind:value={form.bindDn}
+        placeholder="Leave empty for anonymous bind"
+      />
 
       <label for="c-password">Password</label>
       <div class="flex flex-col gap-1">
@@ -193,7 +223,9 @@
           autocomplete="off"
           bind:value={password}
           disabled={clearPassword}
-          placeholder={isNew ? 'Stored in the OS keychain' : 'Leave empty to keep the stored password'}
+          placeholder={isNew
+            ? 'Stored in the OS keychain'
+            : 'Leave empty to keep the stored password'}
         />
         {#if !isNew}
           <label class="flex items-center gap-2 text-xs text-muted">
@@ -204,10 +236,22 @@
       </div>
 
       <label for="c-base">Base DN</label>
-      <input id="c-base" class="input" bind:value={form.baseDn} placeholder="Auto-discover from RootDSE" />
+      <input
+        id="c-base"
+        class="input"
+        bind:value={form.baseDn}
+        placeholder="Auto-discover from RootDSE"
+      />
 
       <label for="c-page">Page size</label>
-      <input id="c-page" class="input w-24" type="number" min="50" max="1000" bind:value={form.pageSize} />
+      <input
+        id="c-page"
+        class="input w-24"
+        type="number"
+        min="50"
+        max="1000"
+        bind:value={form.pageSize}
+      />
 
       <span></span>
       <label class="flex items-center gap-2">
@@ -217,8 +261,12 @@
 
       {#if tested}
         <p class="col-span-2 rounded-md bg-ok/10 px-3 py-2 text-ok">
-          Connected: {tested.vendorName ?? 'LDAP server'}{tested.vendorVersion ? ` ${tested.vendorVersion}` : ''}
-          · {tested.namingContexts.length} naming context(s){tested.isActiveDirectory ? ' · Active Directory' : ''}
+          Connected: {tested.vendorName ?? 'LDAP server'}{tested.vendorVersion
+            ? ` ${tested.vendorVersion}`
+            : ''}
+          · {tested.namingContexts.length} naming context(s){tested.isActiveDirectory
+            ? ' · Active Directory'
+            : ''}
         </p>
       {/if}
       {#if error}
@@ -234,7 +282,9 @@
       <span class="flex-1"></span>
       <button type="button" class="btn" onclick={onclose}>Cancel</button>
       <button type="button" class="btn" disabled={busy} onclick={() => save(false)}>Save</button>
-      <button type="button" class="btn btn-primary" disabled={busy} onclick={() => save(true)}>Save &amp; Connect</button>
+      <button type="button" class="btn btn-primary" disabled={busy} onclick={() => save(true)}>
+        Save &amp; Connect
+      </button>
     </footer>
   </div>
 </div>

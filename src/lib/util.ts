@@ -74,9 +74,32 @@ function findAttr(hit: SearchHit, name: string): string[] | undefined {
   return key ? hit.attributes[key] : undefined;
 }
 
+export function uniqueAttributes(names: string[]): string[] {
+  const seen = new Set<string>();
+  return names.filter((name) => {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Compare unordered values while accounting for duplicates. */
+export function sameValues(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const counts = new Map<string, number>();
+  for (const value of b) counts.set(value, (counts.get(value) ?? 0) + 1);
+  for (const value of a) {
+    const count = counts.get(value) ?? 0;
+    if (count === 0) return false;
+    counts.set(value, count - 1);
+  }
+  return true;
+}
+
 export function resultColumns(hits: SearchHit[], requested: string[]): string[] {
   const explicit = requested.filter((a) => a !== '*' && a !== '+' && a !== '1.1');
-  if (explicit.length > 0) return explicit;
+  if (explicit.length > 0) return uniqueAttributes(explicit);
   return Array.from(new Set(hits.flatMap((h) => Object.keys(h.attributes))))
     .sort((a, b) => a.localeCompare(b))
     .slice(0, 50);

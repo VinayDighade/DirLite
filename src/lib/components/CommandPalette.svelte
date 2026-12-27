@@ -36,7 +36,10 @@
     const goto = ongotodn;
     if (goto && looksLikeDn(query)) {
       const dn = query.trim();
-      return [{ id: 'goto-dn', group: 'Go to', label: `Go to DN: ${dn}`, run: () => goto(dn) }, ...scored];
+      return [
+        { id: 'goto-dn', group: 'Go to', label: `Go to DN: ${dn}`, run: () => goto(dn) },
+        ...scored,
+      ];
     }
     return scored;
   });
@@ -58,7 +61,7 @@
   function onKeydown(e: KeyboardEvent) {
     switch (e.key) {
       case 'ArrowDown':
-        active = Math.min(results.length - 1, active + 1);
+        active = Math.max(0, Math.min(results.length - 1, active + 1));
         break;
       case 'ArrowUp':
         active = Math.max(0, active - 1);
@@ -80,8 +83,19 @@
 </script>
 
 <div class="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-[12vh]">
-  <button type="button" class="fixed inset-0 cursor-default" aria-label="Close command palette" tabindex="-1" onclick={onclose}></button>
-  <div class="panel relative flex max-h-[70vh] w-[672px] max-w-[calc(100vw-32px)] flex-col overflow-hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+  <button
+    type="button"
+    class="fixed inset-0 cursor-default"
+    aria-label="Close command palette"
+    tabindex="-1"
+    onclick={onclose}
+  ></button>
+  <div
+    class="panel relative flex max-h-[70vh] w-[672px] max-w-[calc(100vw-32px)] flex-col overflow-hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Command palette"
+  >
     <div class="flex shrink-0 items-center gap-2 border-b border-line bg-chrome px-4 py-3">
       <Search size={16} class="shrink-0 text-subtle" />
       <input
@@ -97,10 +111,18 @@
       />
       <span class="kbd shrink-0">ESC</span>
     </div>
-    <div bind:this={listEl} id="palette-list" role="listbox" class="min-h-0 flex-1 overflow-auto py-1">
+    <div
+      bind:this={listEl}
+      id="palette-list"
+      role="listbox"
+      class="min-h-0 flex-1 overflow-auto py-1"
+    >
       {#each results as command, i (command.id)}
         {#if i === 0 || results[i - 1]?.group !== command.group}
-          <div class="px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-subtle" role="presentation">
+          <div
+            class="px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-subtle"
+            role="presentation"
+          >
             {command.group}
           </div>
         {/if}
@@ -111,7 +133,9 @@
           role="option"
           tabindex="-1"
           aria-selected={i === active}
-          class="flex w-full items-center gap-3 px-4 py-1.5 text-left {i === active ? 'bg-chrome shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-chrome/50'}"
+          class="flex w-full items-center gap-3 px-4 py-1.5 text-left {i === active
+            ? 'bg-chrome shadow-[inset_2px_0_0_var(--accent)]'
+            : 'hover:bg-chrome/50'}"
           onmouseenter={() => (active = i)}
           onclick={() => run(command)}
         >
@@ -123,7 +147,9 @@
         <p class="px-4 py-3 text-muted">No matches</p>
       {/if}
     </div>
-    <footer class="flex shrink-0 items-center gap-4 border-t border-line bg-chrome px-4 py-2 text-[11px] text-subtle">
+    <footer
+      class="flex shrink-0 items-center gap-4 border-t border-line bg-chrome px-4 py-2 text-[11px] text-subtle"
+    >
       <span><span class="kbd">↑↓</span> Navigate</span>
       <span><span class="kbd">↵</span> Open / Run</span>
       <span><span class="kbd">Esc</span> Close</span>

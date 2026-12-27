@@ -5,7 +5,7 @@
   import { api, toCmdError } from '../ipc';
   import { workspace } from '../state.svelte';
   import type { AttrMod, SchemaOverview } from '../types';
-  import { MOD_LABEL, modKey, textValue } from '../util';
+  import { MOD_LABEL, modKey, sameValues, textValue } from '../util';
 
   interface Props {
     connId: string;
@@ -39,12 +39,6 @@
   let confirmDiscard = $state(false);
   let ldifSeq = 0;
 
-  function sameSet(a: string[], b: string[]): boolean {
-    if (a.length !== b.length) return false;
-    const set = new Set(b);
-    return a.every((v) => set.has(v));
-  }
-
   const singleValued = $derived.by(() => {
     const set = new Set<string>();
     for (const attr of overview?.attributeTypes ?? []) {
@@ -58,7 +52,7 @@
     for (const d of drafts) {
       if (!d.editable) continue;
       const next = d.values.filter((v) => v !== '');
-      if (sameSet(next, d.original)) continue;
+      if (sameValues(next, d.original)) continue;
       out.push({ op: 'replace', name: d.name, values: next.map(textValue) });
     }
     return out;
@@ -67,7 +61,8 @@
   const dirty = $derived(mods.length > 0);
   const mustLower = $derived(new Set(must.map((m) => m.toLowerCase())));
   const objectClasses = $derived(
-    drafts.find((d) => d.name.toLowerCase() === 'objectclass')?.values.filter((v) => v !== '') ?? [],
+    drafts.find((d) => d.name.toLowerCase() === 'objectclass')?.values.filter((v) => v !== '') ??
+      [],
   );
   const emptiedMust = $derived(
     drafts
@@ -146,14 +141,19 @@
     return d.editable && !(singleValued.has(d.name.toLowerCase()) && d.values.length >= 1);
   }
 
+  function addValue(d: DraftAttr) {
+    const index = Math.min(d.shown ?? 100, d.values.length);
+    d.values.splice(index, 0, '');
+    d.shown = index + 1;
+  }
+
   function addAttribute() {
     const name = newAttrName.trim();
     if (!name) return;
     const existing = drafts.find((d) => d.name.toLowerCase() === name.toLowerCase());
     if (existing) {
       if (canAddValue(existing)) {
-        existing.values.push('');
-        existing.shown = existing.values.length;
+        addValue(existing);
       }
     } else {
       drafts.push({ name, original: [], values: [''], editable: true, display: [], shown: 1 });
@@ -236,7 +236,9 @@
     </button>
   </div>
 
-  {#if error}<p class="selectable border-b border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</p>{/if}
+  {#if error}<p class="selectable border-b border-danger/40 bg-danger/10 px-3 py-2 text-danger">
+      {error}
+    </p>{/if}
   {#if emptiedMust.length > 0}
     <p class="border-b border-warn/40 bg-warn/10 px-3 py-2 text-warn">
       Required attributes cannot be emptied: {emptiedMust.join(', ')}
@@ -251,21 +253,39 @@
         <div class="grid grid-cols-[minmax(160px,240px)_1fr] gap-2 border-b border-line py-2">
           <div class="flex items-center gap-1 pt-1 font-mono text-[12px]">
             <span class="truncate font-medium">{d.name}</span>
-            {#if mustLower.has(d.name.toLowerCase())}<span class="text-danger" title="Required (MUST)">*</span>{/if}
+            {#if mustLower.has(d.name.toLowerCase())}<span
+                class="text-danger"
+                title="Required (MUST)"
+              >
+                *
+              </span>{/if}
             {#if !d.editable}<Lock size={11} class="text-subtle" aria-label="Read-only" />{/if}
           </div>
           <div class="flex flex-col gap-1">
             {#if d.editable}
               {#each d.values.slice(0, d.shown ?? 100) as value, i (i)}
                 <div class="flex items-center gap-1">
-                  <input class="input min-w-0 flex-1 font-mono text-[12px]" aria-label="{d.name} value {i + 1}" title={value} bind:value={d.values[i]} />
-                  <button type="button" class="btn btn-ghost px-1" aria-label="Remove value" onclick={() => d.values.splice(i, 1)}>
+                  <textarea
+                    rows={value.includes('\n') ? Math.min(6, value.split('\n').length) : 1}
+                    class="input min-w-0 flex-1 resize-y font-mono text-[12px]"
+                    aria-label="{d.name} value {i + 1}"
+                    bind:value={d.values[i]}></textarea>
+                  <button
+                    type="button"
+                    class="btn btn-ghost px-1"
+                    aria-label="Remove value"
+                    onclick={() => d.values.splice(i, 1)}
+                  >
                     <Trash2 size={13} />
                   </button>
                 </div>
               {/each}
               {#if d.values.length > (d.shown ?? 100)}
-                <button type="button" class="btn btn-ghost self-start" onclick={() => (d.shown = (d.shown ?? 100) + 500)}>
+                <button
+                  type="button"
+                  class="btn btn-ghost self-start"
+                  onclick={() => (d.shown = (d.shown ?? 100) + 500)}
+                >
                   Show more ({d.values.length - (d.shown ?? 100)} hidden)
                 </button>
               {/if}
@@ -273,20 +293,26 @@
                 <button
                   type="button"
                   class="btn btn-ghost self-start px-1 py-0.5 text-xs"
-                  onclick={() => {
-                    d.values.push('');
-                    d.shown = d.values.length;
-                  }}
+                  onclick={() => addValue(d)}
                 >
                   <Plus size={12} /> value
                 </button>
               {/if}
             {:else}
               {#each d.display.slice(0, d.shown ?? 100) as text, i (i)}
-                <span class="selectable truncate pt-1 font-mono text-[12px] text-muted" title={text}>{text}</span>
+                <span
+                  class="selectable truncate pt-1 font-mono text-[12px] text-muted"
+                  title={text}
+                >
+                  {text}
+                </span>
               {/each}
               {#if d.display.length > (d.shown ?? 100)}
-                <button type="button" class="btn btn-ghost self-start" onclick={() => (d.shown = (d.shown ?? 100) + 500)}>
+                <button
+                  type="button"
+                  class="btn btn-ghost self-start"
+                  onclick={() => (d.shown = (d.shown ?? 100) + 500)}
+                >
                   Show more ({d.display.length - (d.shown ?? 100)} hidden)
                 </button>
               {/if}
@@ -310,10 +336,14 @@
       <datalist id="ee-addable">
         {#each addable as name (name)}<option value={name}></option>{/each}
       </datalist>
-      <button type="button" class="btn" disabled={!newAttrName.trim()} onclick={addAttribute}><Plus size={14} /> Add</button>
+      <button type="button" class="btn" disabled={!newAttrName.trim()} onclick={addAttribute}>
+        <Plus size={14} /> Add
+      </button>
     </div>
   {:else}
-    <pre class="selectable min-h-0 flex-1 overflow-auto p-3 font-mono text-xs">{dirty ? ldif : 'No pending changes.'}</pre>
+    <pre class="selectable min-h-0 flex-1 overflow-auto p-3 font-mono text-xs">{dirty
+        ? ldif
+        : 'No pending changes.'}</pre>
   {/if}
 </section>
 

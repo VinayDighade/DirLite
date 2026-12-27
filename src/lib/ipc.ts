@@ -60,7 +60,8 @@ export const api = {
   // Phase 2
   previewEntryLdif: (dn: string, attributes: LdifAttr[]) =>
     call<string>('preview_entry_ldif', { dn, attributes }),
-  previewModifyLdif: (dn: string, mods: AttrMod[]) => call<string>('preview_modify_ldif', { dn, mods }),
+  previewModifyLdif: (dn: string, mods: AttrMod[]) =>
+    call<string>('preview_modify_ldif', { dn, mods }),
 
   // Phase 3
   getSchemaOverview: (connId: string) => call<SchemaOverview>('get_schema_overview', { connId }),
@@ -107,13 +108,16 @@ export const api = {
     newRdnValue: string,
     deleteOldRdn: boolean,
     newParent: string | null,
-  ) => call<string>('rename_entry', { connId, dn, newRdnAttr, newRdnValue, deleteOldRdn, newParent }),
+  ) =>
+    call<string>('rename_entry', { connId, dn, newRdnAttr, newRdnValue, deleteOldRdn, newParent }),
   exportLdif: (connId: string, baseDn: string, subtree: boolean) =>
     call<ExportSummary | null>('export_ldif', { connId, baseDn, subtree }),
-  importLdifDryRun: (connId: string) => call<ImportPlanView | null>('import_ldif_dry_run', { connId }),
+  importLdifDryRun: (connId: string) =>
+    call<ImportPlanView | null>('import_ldif_dry_run', { connId }),
   importLdifApply: (planId: string, skipConflicts: boolean) =>
     call<ApplyReport>('import_ldif_apply', { planId, skipConflicts }),
   discardImportPlan: (planId: string) => call<void>('discard_import_plan', { planId }),
-  listAudit: (connId: string, limit: number) => call<AuditLogEntry[]>('list_audit', { connId, limit }),
+  listAudit: (connId: string, limit: number) =>
+    call<AuditLogEntry[]>('list_audit', { connId, limit }),
   undoAudit: (connId: string, auditId: number) => call<number>('undo_audit', { connId, auditId }),
 };

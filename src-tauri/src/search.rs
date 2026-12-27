@@ -15,7 +15,7 @@ use dashmap::DashMap;
 use ldap3::adapters::PagedResults as PagedAdapter;
 use ldap3::{LdapError, Scope, SearchEntry};
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::time::Instant;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
@@ -305,8 +305,36 @@ fn exportable(values: Vec<(String, Vec<RawValue>)>, schema: &DirectorySchema) ->
         .collect()
 }
 
-/// Streams entries as LDIF content records; operational attributes are always stripped (G3.6).
-/// Entries with AD-ranged attributes are re-read in full (range loop) and written at the end.
+/// Spool records by depth so parents are written before their children.
+/// Separate temporary files keep the full export out of memory.
+#[derive(Default)]
+struct OrderedExport {
+    by_depth: BTreeMap<usize, std::io::BufWriter<std::fs::File>>,
+}
+
+impl OrderedExport {
+    fn push(&mut self, dn: &str, record: &str) -> std::io::Result<()> {
+        let depth = crate::ldap::dn_depth(dn);
+        let writer = match self.by_depth.entry(depth) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(std::io::BufWriter::new(tempfile::tempfile()?))
+            }
+        };
+        writer.write_all(record.as_bytes())
+    }
+
+    fn write_to<W: Write>(self, out: &mut W) -> std::io::Result<()> {
+        for (_, writer) in self.by_depth {
+            let mut file = writer.into_inner().map_err(|err| err.into_error())?;
+            file.rewind()?;
+            std::io::copy(&mut file, out)?;
+        }
+        Ok(())
+    }
+}
+
+/// Exports entries as LDIF content records, with parents before children.
 pub async fn export_ldif<W: Write>(
     pool: &SessionPool,
     conn_id: &str,
@@ -316,6 +344,7 @@ pub async fn export_ldif<W: Write>(
 ) -> Result<usize, ExportError> {
     let schema = pool.schema(conn_id)?;
     out.write_all(ldif::VERSION_HEADER.as_bytes())?;
+    let mut ordered = OrderedExport::default();
     let mut written = 0usize;
     let mut deferred: Vec<String> = Vec::new();
     let mut io_error: Option<std::io::Error> = None;
@@ -336,7 +365,7 @@ pub async fn export_ldif<W: Write>(
             return true;
         }
         let attrs = exportable(values, &schema);
-        match out.write_all(ldif::entry_to_ldif(&dn, &attrs).as_bytes()) {
+        match ordered.push(&dn, &ldif::entry_to_ldif(&dn, &attrs)) {
             Ok(()) => {
                 written += 1;
                 true
@@ -368,9 +397,10 @@ pub async fn export_ldif<W: Write>(
                 values: a.values.into_iter().map(|v| v.raw).collect(),
             })
             .collect();
-        out.write_all(ldif::entry_to_ldif(&dn, &attrs).as_bytes())?;
+        ordered.push(&dn, &ldif::entry_to_ldif(&dn, &attrs))?;
         written += 1;
     }
+    ordered.write_to(out)?;
     out.flush()?;
     Ok(written)
 }
@@ -379,6 +409,24 @@ pub async fn export_ldif<W: Write>(
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn export_orders_parents_before_children() {
+        let mut ordered = OrderedExport::default();
+        ordered
+            .push("cn=child,ou=parent,dc=example", "child\n")
+            .unwrap();
+        ordered.push("ou=parent,dc=example", "parent\n").unwrap();
+        ordered
+            .push("cn=sibling,ou=parent,dc=example", "sibling\n")
+            .unwrap();
+        let mut output = Vec::new();
+        ordered.write_to(&mut output).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "parent\nchild\nsibling\n"
+        );
+    }
 
     #[test]
     fn registry_cancels_and_replaces_tokens() {

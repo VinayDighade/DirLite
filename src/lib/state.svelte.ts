@@ -21,7 +21,14 @@ export type TreeRow =
   | { kind: 'error'; parent: string; depth: number; message: string };
 
 function rootNode(dn: string): TreeNode {
-  return { dn, rdn: dn, objectClasses: [], hasChildren: true, isReferral: false, iconType: 'domain' };
+  return {
+    dn,
+    rdn: dn,
+    objectClasses: [],
+    hasChildren: true,
+    isReferral: false,
+    iconType: 'domain',
+  };
 }
 
 function newEntry(node: TreeNode): NodeEntry {
@@ -45,6 +52,7 @@ export class TreeModel {
   filter = $state('');
   rows = $derived.by(() => this.flatten());
   private parents: Record<string, string> = {};
+  private pendingRefresh = new Set<string>();
 
   constructor(connId: string) {
     this.connId = connId;
@@ -54,6 +62,7 @@ export class TreeModel {
     const nodes: Record<string, NodeEntry> = {};
     for (const dn of roots) nodes[dn] = newEntry(rootNode(dn));
     this.parents = {};
+    this.pendingRefresh.clear();
     this.nodes = nodes;
     this.roots = [...roots];
   }
@@ -91,6 +100,10 @@ export class TreeModel {
   async refresh(dn: string): Promise<void> {
     const entry = this.nodes[dn];
     if (!entry) return;
+    if (entry.loading) {
+      this.pendingRefresh.add(dn);
+      return;
+    }
     entry.children = null;
     entry.nextCookie = null;
     entry.hasMore = false;
@@ -110,6 +123,7 @@ export class TreeModel {
     }
     delete this.nodes[dn];
     delete this.parents[dn];
+    this.pendingRefresh.delete(dn);
   }
 
   private async loadPage(dn: string, cookie: string | null): Promise<void> {
@@ -119,6 +133,7 @@ export class TreeModel {
     entry.error = null;
     try {
       const page = await api.fetchChildren(this.connId, dn, cookie);
+      if (this.nodes[dn] !== entry || this.pendingRefresh.has(dn)) return;
       const children = cookie && entry.children ? [...entry.children] : [];
       const added: Record<string, NodeEntry> = {};
       for (const node of page.nodes) {
@@ -138,9 +153,11 @@ export class TreeModel {
         entry.expanded = false;
       }
     } catch (err) {
-      entry.error = toCmdError(err).message;
+      if (this.nodes[dn] === entry && !this.pendingRefresh.has(dn))
+        entry.error = toCmdError(err).message;
     } finally {
       entry.loading = false;
+      if (this.nodes[dn] === entry && this.pendingRefresh.delete(dn)) await this.refresh(dn);
     }
   }
 

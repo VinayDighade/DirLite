@@ -82,7 +82,12 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-  <div class="panel max-h-[calc(100vh-32px)] w-[600px] overflow-auto" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+  <div
+    class="panel max-h-[calc(100vh-32px)] w-[600px] overflow-auto"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rename-title"
+  >
     <header class="border-b border-line px-4 py-3">
       <h2 id="rename-title" class="text-sm font-semibold">Rename / Move</h2>
       <p class="selectable truncate font-mono text-xs text-muted">{dn}</p>
@@ -106,13 +111,22 @@
         Remove the old RDN value from the entry
       </label>
       <span class="text-muted">New DN</span>
-      <span class="selectable truncate rounded bg-chrome px-2 py-1 font-mono text-xs">{preview || '—'}</span>
+      <span class="selectable truncate rounded bg-chrome px-2 py-1 font-mono text-xs">
+        {preview || '—'}
+      </span>
       {#if error}<p class="selectable col-span-2 text-danger">{error}</p>{/if}
       <button type="submit" class="hidden" tabindex="-1" aria-label="Rename"></button>
     </form>
     <footer class="flex justify-end gap-2 border-t border-line bg-chrome px-4 py-3">
       <button type="button" class="btn" onclick={onclose}>Cancel</button>
-      <button type="button" class="btn btn-primary" disabled={busy || !preview || preview === dn} onclick={submit}>Apply</button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        disabled={busy || !preview || preview === dn}
+        onclick={submit}
+      >
+        Apply
+      </button>
     </footer>
   </div>
 </div>

@@ -73,10 +73,19 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-6">
-  <div class="panel flex h-[680px] max-h-full w-[1080px] max-w-full flex-col" role="dialog" aria-modal="true" aria-labelledby="import-title">
+  <div
+    class="panel flex h-[680px] max-h-full w-[1080px] max-w-full flex-col"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="import-title"
+  >
     <header class="flex items-center gap-3 border-b border-line px-4 py-2">
-      <h2 id="import-title" class="flex-1 text-sm font-semibold">Import LDIF — {plan.fileName} (dry run)</h2>
-      <span class="text-xs text-muted">{plan.records.length} change(s) · {plan.conflictCount} conflict(s)</span>
+      <h2 id="import-title" class="flex-1 text-sm font-semibold">
+        Import LDIF — {plan.fileName} (dry run)
+      </h2>
+      <span class="text-xs text-muted">
+        {plan.records.length} change(s) · {plan.conflictCount} conflict(s)
+      </span>
       <label class="flex items-center gap-1.5 text-xs">
         <input type="checkbox" bind:checked={skipConflicts} disabled={plan.conflictCount === 0} />
         Skip conflicting records
@@ -101,7 +110,9 @@
                   <span class="badge {KIND_CLASS[record.kind]}">{record.kind}</span>
                   <span class="truncate font-mono text-xs" title={record.dn}>{record.dn}</span>
                 </span>
-                {#if record.conflict}<span class="truncate text-xs text-warn">⚠ {record.conflict}</span>{/if}
+                {#if record.conflict}<span class="truncate text-xs text-warn">
+                    ⚠ {record.conflict}
+                  </span>{/if}
               </button>
             {/if}
           {/each}
@@ -113,20 +124,27 @@
           <div class="grid min-h-0 grid-cols-2 gap-2">
             <div>
               <h3 class="mb-1 text-xs font-semibold uppercase text-muted">Before</h3>
-              <pre class="max-h-64 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{selected.beforeLdif ?? '(does not exist)'}</pre>
+              <pre
+                class="max-h-64 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{selected.beforeLdif ??
+                  '(does not exist)'}</pre>
             </div>
             <div>
               <h3 class="mb-1 text-xs font-semibold uppercase text-muted">After</h3>
-              <pre class="max-h-64 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{selected.afterLdif ?? '(deleted)'}</pre>
+              <pre
+                class="max-h-64 overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{selected.afterLdif ??
+                  '(deleted)'}</pre>
             </div>
           </div>
           <h3 class="text-xs font-semibold uppercase text-muted">Change (LDIF)</h3>
-          <pre class="overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{selected.changeLdif}</pre>
+          <pre
+            class="overflow-auto rounded bg-chrome p-2 font-mono text-[11px]">{selected.changeLdif}</pre>
         {/if}
       </div>
     </div>
     <footer class="flex items-center gap-2 border-t border-line px-4 py-3">
-      {#if readOnly}<span class="text-xs text-warn">The connection is read-only — unlock it to apply.</span>{/if}
+      {#if readOnly}<span class="text-xs text-warn">
+          The connection is read-only — unlock it to apply.
+        </span>{/if}
       {#if error}<span class="selectable text-xs text-danger">{error}</span>{/if}
       <span class="flex-1"></span>
       <button type="button" class="btn" disabled={applying} onclick={discard}>Discard</button>

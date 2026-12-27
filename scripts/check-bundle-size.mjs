@@ -45,7 +45,9 @@ let failed = false;
 for (const [label, actual, limit] of report) {
   const ok = actual <= limit;
   if (!ok) failed = true;
-  console.log(`${ok ? 'OK  ' : 'FAIL'} ${label.padEnd(12)} ${actual.toFixed(1).padStart(6)} kB / ${limit} kB`);
+  console.log(
+    `${ok ? 'OK  ' : 'FAIL'} ${label.padEnd(12)} ${actual.toFixed(1).padStart(6)} kB / ${limit} kB`,
+  );
 }
 
 if (failed) {

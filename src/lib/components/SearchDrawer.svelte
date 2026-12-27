@@ -4,7 +4,7 @@
   import { Play, Save, Square, Trash2, X } from '@lucide/svelte';
   import { api, toCmdError } from '../ipc';
   import type { SavedSearch, SearchHit, SearchScope, SearchSummary } from '../types';
-  import { firstValue, hitsToCsv, newId, resultColumns } from '../util';
+  import { firstValue, hitsToCsv, newId, resultColumns, uniqueAttributes } from '../util';
 
   interface Props {
     connId: string;
@@ -39,10 +39,12 @@
   let activeSearch: string | null = null;
 
   const attributes = $derived(
-    attributesText
-      .split(/[\s,]+/)
-      .map((a) => a.trim())
-      .filter(Boolean),
+    uniqueAttributes(
+      attributesText
+        .split(/[\s,]+/)
+        .map((a) => a.trim())
+        .filter(Boolean),
+    ),
   );
   const problem = $derived(filterProblem(filter));
   const segments = $derived(highlight(filter));
@@ -67,6 +69,11 @@
       .listSavedSearches(connId)
       .then((list) => (saved = list))
       .catch(() => (saved = []));
+    return () => {
+      const id = activeSearch;
+      activeSearch = null;
+      if (id) void api.cancelSearch(id).catch(() => false);
+    };
   });
 
   function filterProblem(f: string): string | null {
@@ -131,7 +138,13 @@
       const result = await api.searchEntries(
         connId,
         id,
-        { baseDn: baseDn.trim(), scope, filter: filter.trim(), attributes, maxResults: Number(maxResults) },
+        {
+          baseDn: baseDn.trim(),
+          scope,
+          filter: filter.trim(),
+          attributes,
+          maxResults: Number(maxResults),
+        },
         (event) => {
           if (activeSearch !== id) return;
           if (event.type === 'batch') hits = hits.concat(event.hits);
@@ -232,15 +245,32 @@
       />
     </div>
     <label class="sr-only" for="s-attrs">Attributes</label>
-    <input id="s-attrs" class="input w-48" bind:value={attributesText} placeholder="Attributes (empty = all)" />
+    <input
+      id="s-attrs"
+      class="input w-48"
+      bind:value={attributesText}
+      placeholder="Attributes (empty = all)"
+    />
     <label class="sr-only" for="s-max">Max results</label>
-    <input id="s-max" class="input w-24" type="number" min="1" max="100000" bind:value={maxResults} title="Maximum results" />
+    <input
+      id="s-max"
+      class="input w-24"
+      type="number"
+      min="1"
+      max="100000"
+      bind:value={maxResults}
+      title="Maximum results"
+    />
     {#if running}
       <button type="button" class="btn" onclick={cancel}><Square size={14} /> Cancel</button>
     {:else}
-      <button type="button" class="btn btn-primary" disabled={problem !== null} onclick={run}><Play size={14} /> Run</button>
+      <button type="button" class="btn btn-primary" disabled={problem !== null} onclick={run}>
+        <Play size={14} /> Run
+      </button>
     {/if}
-    <button type="button" class="btn btn-ghost px-1.5" aria-label="Close search" onclick={onclose}><X size={14} /></button>
+    <button type="button" class="btn btn-ghost px-1.5" aria-label="Close search" onclick={onclose}>
+      <X size={14} />
+    </button>
   </div>
 
   <div class="flex items-center gap-3 border-b border-line bg-chrome px-3 py-1 text-xs">
@@ -255,13 +285,27 @@
       <span class="text-muted">Searching… {hits.length} so far</span>
     {:else if summary}
       <span class="text-muted">
-        {summary.count} result(s) in {summary.elapsedMs} ms{summary.truncated ? ` · showing first ${summary.count}` : ''}{summary.cancelled
-          ? ' · cancelled'
-          : ''}
+        {summary.count} result(s) in {summary.elapsedMs} ms{summary.truncated
+          ? ` · showing first ${summary.count}`
+          : ''}{summary.cancelled ? ' · cancelled' : ''}
       </span>
     {/if}
-    <button type="button" class="btn btn-ghost px-1.5 py-0.5 text-xs" disabled={hits.length === 0} onclick={() => exportResults('csv')}>CSV</button>
-    <button type="button" class="btn btn-ghost px-1.5 py-0.5 text-xs" disabled={hits.length === 0} onclick={() => exportResults('json')}>JSON</button>
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5 py-0.5 text-xs"
+      disabled={hits.length === 0}
+      onclick={() => exportResults('csv')}
+    >
+      CSV
+    </button>
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5 py-0.5 text-xs"
+      disabled={hits.length === 0}
+      onclick={() => exportResults('json')}
+    >
+      JSON
+    </button>
   </div>
 
   <div class="flex min-h-0 flex-1">
@@ -285,7 +329,9 @@
                 onclick={() => onselect(hit.dn)}
               >
                 <span class="truncate font-mono text-xs" title={hit.dn}>{hit.dn}</span>
-                {#each columns as column (column)}<span class="truncate">{firstValue(hit, column)}</span>{/each}
+                {#each columns as column (column)}<span class="truncate">
+                    {firstValue(hit, column)}
+                  </span>{/each}
               </button>
             {/if}
           {/each}
@@ -296,7 +342,12 @@
     <aside class="flex w-64 shrink-0 flex-col border-l border-line">
       <div class="flex gap-1 border-b border-line p-2">
         <label class="sr-only" for="s-save-name">Saved search name</label>
-        <input id="s-save-name" class="input min-w-0 flex-1" placeholder="Save as…" bind:value={saveName} />
+        <input
+          id="s-save-name"
+          class="input min-w-0 flex-1"
+          placeholder="Save as…"
+          bind:value={saveName}
+        />
         <button
           type="button"
           class="btn px-1.5"
@@ -310,10 +361,20 @@
       <ul class="min-h-0 flex-1 overflow-auto py-1">
         {#each saved as search (search.id)}
           <li class="group flex items-center gap-1 px-2">
-            <button type="button" class="min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:bg-elevated" title={search.filter} onclick={() => load(search)}>
+            <button
+              type="button"
+              class="min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:bg-elevated"
+              title={search.filter}
+              onclick={() => load(search)}
+            >
               {search.name}
             </button>
-            <button type="button" class="rounded p-1 opacity-0 hover:bg-elevated group-hover:opacity-100" aria-label="Delete saved search {search.name}" onclick={() => remove(search)}>
+            <button
+              type="button"
+              class="rounded p-1 opacity-0 hover:bg-elevated group-hover:opacity-100"
+              aria-label="Delete saved search {search.name}"
+              onclick={() => remove(search)}
+            >
               <Trash2 size={12} />
             </button>
           </li>

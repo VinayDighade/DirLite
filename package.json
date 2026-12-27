@@ -8,6 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "format": "prettier --write \"src/**/*.{ts,svelte,css}\" \"scripts/*.mjs\" \"*.{ts,js,json,html}\" \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "format:check": "prettier --check \"src/**/*.{ts,svelte,css}\" \"scripts/*.mjs\" \"*.{ts,js,json,html}\" \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+    "test:ui": "node --test scripts/test-ui-utils.mjs",
     "test:perf": "node scripts/check-bundle-size.mjs",
     "tauri": "tauri"
   },
@@ -23,6 +26,8 @@
     "@tailwindcss/vite": "^4.1.0",
     "@tauri-apps/cli": "^2.9.0",
     "@tsconfig/svelte": "^5.0.4",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
     "svelte": "^5.46.4",
     "svelte-check": "^4.3.0",
     "tailwindcss": "^4.1.0",

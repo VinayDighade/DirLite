@@ -72,7 +72,9 @@
   }
 
   function imageSrc(row: Row): string {
-    return row.value.raw.kind === 'binary' ? `data:image/jpeg;base64,${bytesToBase64(row.value.raw.data)}` : '';
+    return row.value.raw.kind === 'binary'
+      ? `data:image/jpeg;base64,${bytesToBase64(row.value.raw.data)}`
+      : '';
   }
 
   function rowHeight(index: number): number {
@@ -104,12 +106,13 @@
     const operational = includeOperational;
     void refreshKey;
     void localRefresh;
+    const seq = ++requestSeq;
     if (isReferral) {
       attrs = [];
       error = null;
+      loading = false;
       return;
     }
-    const seq = ++requestSeq;
     loading = true;
     error = null;
     api
@@ -148,7 +151,10 @@
           if (seq === ldifSeq) ldifError = toCmdError(e).message;
         });
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      ldifSeq++;
+    };
   });
 
   function copy(text: string, message: string) {
@@ -160,13 +166,24 @@
 
 <section class="flex h-full min-h-0 flex-col bg-surface">
   <header class="flex items-center gap-2 border-b border-line bg-surface px-4 py-2.5">
-    <h2 class="selectable flex min-w-0 flex-1 flex-wrap items-center gap-1 font-mono text-[12px] text-subtle" title={dn}>
+    <h2
+      class="selectable flex min-w-0 flex-1 flex-wrap items-center gap-1 font-mono text-[12px] text-subtle"
+      title={dn}
+    >
       {#each dnParts as part, i (i)}
         {#if i > 0}<span aria-hidden="true">/</span>{/if}
-        <span class={i === dnParts.length - 1 ? 'rounded-sm bg-accent/15 px-2 text-accent' : ''}>{part}</span>
+        <span class={i === dnParts.length - 1 ? 'rounded-sm bg-accent/15 px-2 text-accent' : ''}>
+          {part}
+        </span>
       {/each}
     </h2>
-    <button type="button" class="btn btn-ghost px-1.5" title="Copy DN ({MOD_LABEL}⇧C)" aria-label="Copy DN" onclick={() => copy(dn, 'DN copied')}>
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5"
+      title="Copy DN ({MOD_LABEL}⇧C)"
+      aria-label="Copy DN"
+      onclick={() => copy(dn, 'DN copied')}
+    >
       <Copy size={14} />
     </button>
   </header>
@@ -177,7 +194,9 @@
         type="button"
         role="tab"
         aria-selected={tab === 'attributes'}
-        class="btn {tab === 'attributes' ? 'border-line bg-elevated text-fg' : 'border-transparent bg-transparent text-muted hover:text-fg'}"
+        class="btn {tab === 'attributes'
+          ? 'border-line bg-elevated text-fg'
+          : 'border-transparent bg-transparent text-muted hover:text-fg'}"
         onclick={() => (tab = 'attributes')}
       >
         Attributes ({attrs.length})
@@ -186,7 +205,9 @@
         type="button"
         role="tab"
         aria-selected={tab === 'ldif'}
-        class="btn {tab === 'ldif' ? 'border-line bg-elevated text-fg' : 'border-transparent bg-transparent text-muted hover:text-fg'}"
+        class="btn {tab === 'ldif'
+          ? 'border-line bg-elevated text-fg'
+          : 'border-transparent bg-transparent text-muted hover:text-fg'}"
         onclick={() => (tab = 'ldif')}
       >
         Live LDIF
@@ -195,14 +216,22 @@
     <span class="flex-1"></span>
     <button
       type="button"
-      class="btn rounded-full {includeOperational ? 'border-accent/40 bg-accent/10 text-accent' : 'text-muted'}"
+      class="btn rounded-full {includeOperational
+        ? 'border-accent/40 bg-accent/10 text-accent'
+        : 'text-muted'}"
       aria-pressed={includeOperational}
       title="Show operational attributes ({MOD_LABEL}⇧O)"
       onclick={ontoggleoperational}
     >
       Show operational (+)
     </button>
-    <button type="button" class="btn btn-ghost px-1.5" aria-label="Refresh entry" title="Refresh entry" onclick={() => (localRefresh += 1)}>
+    <button
+      type="button"
+      class="btn btn-ghost px-1.5"
+      aria-label="Refresh entry"
+      title="Refresh entry"
+      onclick={() => (localRefresh += 1)}
+    >
       <RefreshCw size={14} class={loading ? 'animate-spin' : ''} />
     </button>
     {#if onedit}
@@ -220,8 +249,8 @@
 
   {#if isReferral}
     <p class="p-4 text-muted">
-      Referral to <span class="selectable font-mono">{dn}</span>. DirLite does not chase referrals automatically; open a
-      connection to the referenced server to browse it.
+      Referral to <span class="selectable font-mono">{dn}</span>. DirLite does not chase referrals
+      automatically; open a connection to the referenced server to browse it.
     </p>
   {:else if error}
     <p class="selectable p-4 text-danger">{error}</p>
@@ -240,21 +269,41 @@
               class="group absolute left-0 top-0 grid w-full grid-cols-[minmax(160px,240px)_1fr] items-start gap-2 border-b border-line px-4 py-2 hover:bg-elevated/70"
               style="height: {item.size}px; transform: translateY({item.start}px)"
             >
-              <div class="flex min-w-0 items-center gap-1 border-r border-line pr-2 font-mono text-[12px]">
+              <div
+                class="flex min-w-0 items-center gap-1 border-r border-line pr-2 font-mono text-[12px]"
+              >
                 {#if row.first}
-                  <span class="truncate font-medium {row.attr.isOperational ? 'text-muted' : 'text-fg'}" title={row.attr.name}>
+                  <span
+                    class="truncate font-medium {row.attr.isOperational ? 'text-muted' : 'text-fg'}"
+                    title={row.attr.name}
+                  >
                     {row.attr.name}
                   </span>
-                  {#if row.attr.mustContain}<span class="text-danger" title="Required by schema (MUST)">*</span>{/if}
-                  {#if row.attr.isReadonly}<Lock size={11} class="shrink-0 text-subtle" aria-label="Read-only" />{/if}
+                  {#if row.attr.mustContain}<span
+                      class="text-danger"
+                      title="Required by schema (MUST)"
+                    >
+                      *
+                    </span>{/if}
+                  {#if row.attr.isReadonly}<Lock
+                      size={11}
+                      class="shrink-0 text-subtle"
+                      aria-label="Read-only"
+                    />{/if}
                   {#if row.count > 1}
-                    <span class="badge ml-auto bg-elevated text-muted tabular-nums">{row.count}</span>
+                    <span class="badge ml-auto bg-elevated text-muted tabular-nums">
+                      {row.count}
+                    </span>
                   {/if}
                 {/if}
               </div>
               <div class="flex min-w-0 items-start gap-2">
                 {#if isImage(row)}
-                  <img src={imageSrc(row)} alt="{row.attr.name} thumbnail" class="h-16 w-16 shrink-0 rounded object-cover" />
+                  <img
+                    src={imageSrc(row)}
+                    alt="{row.attr.name} thumbnail"
+                    class="h-16 w-16 shrink-0 rounded object-cover"
+                  />
                 {/if}
                 <div class="min-w-0 flex-1">
                   {#if onopen && row.value.raw.kind === 'text' && DN_LINK_ATTRS.has(row.attr.name.toLowerCase())}
@@ -268,17 +317,24 @@
                     </button>
                   {:else}
                     <div
-                      class="selectable truncate {row.value.raw.kind === 'binary' || row.value.decodedHint ? 'font-mono text-[12px]' : ''}"
+                      class="selectable truncate {row.value.raw.kind === 'binary' ||
+                      row.value.decodedHint
+                        ? 'font-mono text-[12px]'
+                        : ''}"
                       title={row.value.displayText}
                     >
                       {row.value.displayText}
                     </div>
                   {/if}
                   {#if row.value.decodedHint}
-                    <div class="truncate text-xs text-muted" title={row.value.decodedHint}>{row.value.decodedHint}</div>
+                    <div class="truncate text-xs text-muted" title={row.value.decodedHint}>
+                      {row.value.decodedHint}
+                    </div>
                   {/if}
                 </div>
-                <div class="flex shrink-0 gap-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                <div
+                  class="flex shrink-0 gap-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                >
                   <button
                     type="button"
                     class="btn btn-ghost px-1 py-0.5 text-[11px]"
@@ -304,6 +360,8 @@
       </div>
     </div>
   {:else}
-    <pre class="selectable m-4 min-h-0 flex-1 overflow-auto rounded-[6px] border border-line bg-chrome p-4 font-mono text-[12px] leading-relaxed">{ldifError ?? ldifText}</pre>
+    <pre
+      class="selectable m-4 min-h-0 flex-1 overflow-auto rounded-[6px] border border-line bg-chrome p-4 font-mono text-[12px] leading-relaxed">{ldifError ??
+        ldifText}</pre>
   {/if}
 </section>
