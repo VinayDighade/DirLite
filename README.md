@@ -33,7 +33,9 @@ DirLite is a fast, zero-clutter replacement for Java/Eclipse-based directory bro
 
 ## Highlights
 
-- **Multi-Tab Connections & Auto-Discovery:** Connect to Active Directory, OpenLDAP, or 389 Directory Server via Plain, StartTLS, or LDAPS. Auto-discovers naming contexts, paging support, and subschema from `RootDSE`, and transparently reconnects when idle TCP sessions drop.
+- **Unified `Connections` Start Screen & Quick Switcher:** Manage saved directories with `ALL` / `LAB` / `PROD` / `LOCAL` environment filtering, last-used timestamps, keyboard navigation (`↑↓` / `↵` / `/`), and instant tab/connection jumping via the Quick Switcher.
+- **Progressive-Disclosure Connection Modal:** Configure Active Directory, OpenLDAP, or 389 Directory Server with a Plain / StartTLS / LDAPS selector, collapsible TLS & Directory Options, and an inline reachability/latency test. Auto-discovers naming contexts, paging support, and subschema from `RootDSE`, and transparently reconnects when idle TCP sessions drop.
+- **Multi-Tab Connections & Theme Toggle:** Open multiple directories side by side and switch between **Dark / Light / System** themes.
 - **Virtualized 60 fps DIT Tree:** Lazy one-level paged browsing (`PagedResults`), inline filter over loaded nodes, keyboard navigation, and non-expandable Active Directory referral link nodes.
 - **Entry Inspector & Binary/AD Decoders:** Lossless `bin_attrs` separation with human-readable decoding for `objectSid`, `objectGUID`, AD `FILETIME` (including `0`/`Max` sentinels), `userAccountControl`, `groupType`, `GeneralizedTime`, X.509 certificate validity + SHA-256 fingerprints, JPEG thumbnails, and automatic `;range=start-end` group expansion (>1,500 members).
 - **Schema Browser:** RFC 4512 quote-aware parser with cycle-safe `SUP` inheritance resolution, accurate `MUST` (`*`) and read-only (`🔒`) badges, and searchable virtualized object class / attribute type lists.
@@ -104,6 +106,20 @@ See [docs/architecture.md](docs/architecture.md) for sequence diagrams, state ma
 
 ---
 
+## Installation
+
+Download the installer for your platform from [GitHub Releases](https://github.com/VinayDighade/DirLite/releases).
+
+### macOS Gatekeeper (Ad-hoc Signed Build)
+
+Community builds are ad-hoc signed without an Apple Developer ID or notarization, so macOS Gatekeeper applies a quarantine attribute and may block the app on first launch. After moving `DirLite.app` to `/Applications`, clear the quarantine flag with:
+
+```bash
+xattr -cr /Applications/DirLite.app
+```
+
+---
+
 ## Quick Start
 
 ### Prerequisites
@@ -171,6 +187,6 @@ Core LDAP & AD browsing, editing, search, LDIF import/export, audit/undo, and cr
 
 ---
 
-## Notes for Publishing
+## License
 
-Before making this repository public, choose and add a `LICENSE` file. See the [Release Strategy](docs/releasing.md) for distribution details.
+Released under the [MIT License](LICENSE). See the [Release Strategy](docs/releasing.md) for distribution details.

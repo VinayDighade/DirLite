@@ -331,7 +331,7 @@ pub async fn import_ldif_apply(
     plan_id: String,
     skip_conflicts: bool,
 ) -> CmdResult<ApplyReport> {
-    let status = plans
+    let (expired, conflicts, conn_id) = plans
         .0
         .get(&plan_id)
         .map(|p| {
@@ -341,7 +341,7 @@ pub async fn import_ldif_apply(
                 .iter()
                 .filter(|r| r.view.conflict.is_some())
                 .count();
-            (expired, conflicts)
+            (expired, conflicts, p.conn_id.clone())
         })
         .ok_or_else(|| {
             CmdError::new(
@@ -349,14 +349,14 @@ pub async fn import_ldif_apply(
                 "This import plan has expired; run the dry run again",
             )
         })?;
-    if status.0 {
+    if expired {
         plans.0.remove(&plan_id);
         return Err(CmdError::new(
             "invalidInput",
             "This import plan has expired; run the dry run again",
         ));
     }
-    let conflicts = status.1;
+    pool.ensure_writable(&conn_id)?;
     if conflicts > 0 && !skip_conflicts {
         return Err(CmdError::new(
             "invalidInput",

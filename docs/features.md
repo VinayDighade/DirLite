@@ -1,15 +1,25 @@
 # Features & UX Guide
 
-DirLite keeps its primary chrome minimal: **Connection Tabs**, the **3-pane workspace** (Tree | Attributes / Live LDIF), the **Read-Only Lock**, and the **Command Palette** (`Cmd/Ctrl+K`). Secondary operations live in context menus and keyboard shortcuts.
+DirLite keeps its primary chrome minimal: **Connection Tabs**, the **3-pane workspace** (Tree | Attributes / Live LDIF), the **Read-Only Lock**, the **Command Palette** (`Cmd/Ctrl+K`), and a **Dark / Light / System** theme toggle. Secondary operations live in context menus and keyboard shortcuts.
+
+---
+
+## Unified Start Screen & Quick Switcher
+
+- The **Connections** Start Screen lists saved profiles with environment tags (**`ALL`**, **`LAB`**, **`PROD`**, **`LOCAL`**) and last-used timestamps.
+- Navigate and filter quickly from the keyboard using **`↑↓`** to move selection, **`↵`** to connect, and **`/`** to focus the filter input.
+- The **Quick Switcher** provides fast switching between open connection tabs and saved profiles without leaving the keyboard.
 
 ---
 
 ## Connection Management & RootDSE Discovery
 
-- Supports **Plain**, **StartTLS**, and **LDAPS** with OS native TLS.
-- Optional **Custom CA (PEM)** per profile for internal corporate CAs, and **Trust self-signed certificates** for local development servers.
+- **Unified Connection Modal** with progressive disclosure:
+  - Dedicated **Plain**, **StartTLS**, and **LDAPS** transport selector using OS native TLS.
+  - Environment tag selector (**`LAB`**, **`PROD`**, **`LOCAL`**).
+  - Collapsible **TLS** options (optional **Custom CA (PEM)** per profile for internal corporate CAs, and **Trust self-signed certificates** for local development servers) and collapsible **Directory Options** (custom **Base DN**, page size, etc.).
+  - Inline **reachability & latency test** that connects transiently, reports latency, detected vendor info, naming contexts, and Active Directory status, and disconnects immediately.
 - Bind using **Anonymous** or **Simple Bind** (`Bind DN` + password stored in the OS keychain).
-- **Test** connects transiently, displays detected vendor info, naming contexts, and Active Directory status, and disconnects immediately.
 - On connect, DirLite reads `RootDSE` (`namingContexts`, `subschemaSubentry`, `vendorName`, `vendorVersion`, `supportedControl`, `supportedCapabilities`):
   - Active Directory is detected via capability OID `1.2.840.113556.1.4.800`.
   - Paged results support is detected via control OID `1.2.840.113556.1.4.319`.

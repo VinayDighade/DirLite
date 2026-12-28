@@ -50,4 +50,5 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+panic = "unwind"
 # panic stays "unwind" (Section 8.7): a malformed server response must fail one command, not the app.

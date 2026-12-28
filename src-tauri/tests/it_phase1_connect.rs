@@ -183,3 +183,73 @@ async fn protected_attribute_is_rejected() {
         .unwrap_err();
     assert!(matches!(err, DirError::ProtectedAttribute(_)));
 }
+
+#[tokio::test]
+#[ignore = "requires docker compose test lab"]
+async fn referral_entry_is_surfaced_without_chasing_or_panicking() {
+    use ldap3::controls::RawControl;
+    use std::collections::HashSet;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let suffix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let ou_name = format!("RefTest-{suffix}");
+    let parent_dn = format!("ou={ou_name},{BASE_DN}");
+    let child_dn = format!("ou=RemoteBranch,{parent_dn}");
+    let ref_uri = "ldap://referral.invalid:389/ou=RemoteBranch,dc=remote,dc=example";
+
+    let mut ldap = admin_ldap(OPENLDAP_PORT, OPENLDAP_ADMIN).await;
+    ldap.add(
+        &parent_dn,
+        vec![
+            ("objectClass", HashSet::from(["top", "organizationalUnit"])),
+            ("ou", HashSet::from([ou_name.as_str()])),
+        ],
+    )
+    .await
+    .expect("add parent ou sent")
+    .success()
+    .expect("add parent ou ok");
+    ldap.add(
+        &child_dn,
+        vec![
+            (
+                "objectClass",
+                HashSet::from(["top", "referral", "extensibleObject"]),
+            ),
+            ("ou", HashSet::from(["RemoteBranch"])),
+            ("ref", HashSet::from([ref_uri])),
+        ],
+    )
+    .await
+    .expect("add referral sent")
+    .success()
+    .expect("add referral ok");
+
+    let conn_id = format!("p1-ref-{suffix}");
+    let (pool, _) = connect(openldap_profile(&conn_id, false)).await;
+    let res = pool.fetch_children(&conn_id, &parent_dn, None).await;
+
+    let manage_dsait = RawControl {
+        ctype: "2.16.840.1.113730.3.4.2".into(),
+        crit: false,
+        val: None,
+    };
+    let _ = ldap
+        .with_controls(vec![manage_dsait])
+        .delete(&child_dn)
+        .await;
+    let _ = ldap.delete(&parent_dn).await;
+    let _ = ldap.unbind().await;
+
+    let page = res.expect("fetch_children should succeed on referral container");
+    assert!(
+        page.nodes
+            .iter()
+            .any(|n| n.is_referral && !n.has_children && n.icon_type == "referral"),
+        "expected a referral TreeNode, got: {:?}",
+        page.nodes
+    );
+}

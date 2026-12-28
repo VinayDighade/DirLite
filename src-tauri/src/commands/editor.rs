@@ -88,6 +88,7 @@ pub async fn create_entry(
     rdn_value: String,
     attributes: Vec<LdifAttr>,
 ) -> CmdResult<String> {
+    pool.ensure_writable(&conn_id)?;
     let dn = compose_child_dn(&parent_dn, &rdn_attr, &rdn_value)?;
     let record = LdifRecord::Add {
         dn: dn.clone(),
@@ -116,6 +117,7 @@ pub async fn delete_entry(
     dn: String,
     expected_count: usize,
 ) -> CmdResult<u64> {
+    pool.ensure_writable(&conn_id)?;
     Ok(mutate::delete_with_audit(&pool, &storage, &conn_id, &dn, expected_count).await?)
 }
 
@@ -132,6 +134,7 @@ pub async fn rename_entry(
     delete_old_rdn: bool,
     new_parent: Option<String>,
 ) -> CmdResult<String> {
+    pool.ensure_writable(&conn_id)?;
     let new_rdn = build_rdn(&new_rdn_attr, &new_rdn_value)?;
     let new_superior = new_parent
         .map(|p| p.trim().to_string())
@@ -163,5 +166,6 @@ pub async fn undo_audit(
     conn_id: String,
     audit_id: i64,
 ) -> CmdResult<i64> {
+    pool.ensure_writable(&conn_id)?;
     Ok(mutate::undo_audit(&pool, &storage, &conn_id, audit_id).await?)
 }

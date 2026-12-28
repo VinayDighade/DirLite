@@ -131,4 +131,17 @@ mod tests {
         let json = serde_json::to_string(&CmdError::new("ldap", "x")).unwrap();
         assert_eq!(json, r#"{"kind":"ldap","message":"x","code":null}"#);
     }
+
+    #[test]
+    fn maps_write_outcome_unknown_and_audit_after_write() {
+        let unknown: CmdError = DirError::WriteOutcomeUnknown.into();
+        assert_eq!(unknown.kind, "writeOutcomeUnknown");
+
+        let audit: CmdError = crate::mutate::ChangeError::AuditAfterWrite(StorageError::Db(
+            rusqlite::Error::InvalidQuery,
+        ))
+        .into();
+        assert_eq!(audit.kind, "storage");
+        assert!(audit.message.contains("directory change succeeded"));
+    }
 }
