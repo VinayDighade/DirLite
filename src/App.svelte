@@ -4,17 +4,13 @@
     BookOpen,
     History,
     LayoutGrid,
-    LoaderCircle,
     Lock,
     LockOpen,
     Monitor,
     Moon,
-    Pencil,
-    Plug,
     Plus,
     Search,
     Sun,
-    Trash2,
     X,
   } from '@lucide/svelte';
   import AuditDrawer from './lib/components/AuditDrawer.svelte';
@@ -32,6 +28,7 @@
   import SchemaModal from './lib/components/SchemaModal.svelte';
   import SearchDrawer from './lib/components/SearchDrawer.svelte';
   import SidebarTree from './lib/components/SidebarTree.svelte';
+  import StartScreen from './lib/components/StartScreen.svelte';
   import { api, toCmdError } from './lib/ipc';
   import { workspace } from './lib/state.svelte';
   import { getThemeMode, nextThemeMode, setThemeMode } from './lib/theme';
@@ -42,7 +39,7 @@
     MenuItem,
     SavedSearch,
   } from './lib/types';
-  import { MOD_LABEL, copyText, modKey } from './lib/util';
+  import { MOD_LABEL, copyText, modKey, removeConnMeta, touchConnUsed } from './lib/util';
 
   let editing = $state<{ profile: ConnectionProfile | null } | null>(null);
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -64,6 +61,7 @@
   let sidebarWidth = $state(300);
   let includeOperational = $state(false);
   let refreshKey = $state(0);
+  let metaVersion = $state(0);
   let themeMode = $state(getThemeMode());
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -180,6 +178,8 @@
       await workspace.close(profile.id);
       await api.deleteProfile(profile.id);
       workspace.removeProfile(profile.id);
+      removeConnMeta(profile.id);
+      metaVersion += 1;
     } catch (e) {
       showToast(toCmdError(e).message);
     }
@@ -191,18 +191,24 @@
       const profile = workspace.profiles.find((p) => p.id === profileId);
       if (profile) connectError = { profile, message: err };
       else showToast(err);
+    } else {
+      touchConnUsed(profileId);
+      metaVersion += 1;
     }
     return err;
   }
 
   async function onSaved(profile: ConnectionProfile, connectNow: boolean): Promise<string | null> {
     workspace.upsertProfile(profile);
+    metaVersion += 1;
     if (!connectNow) {
       editing = null;
       return null;
     }
     const err = await workspace.open(profile.id);
     if (err) return err;
+    touchConnUsed(profile.id);
+    metaVersion += 1;
     editing = null;
     return null;
   }
@@ -594,14 +600,15 @@
   <header class="flex h-10 shrink-0 items-center gap-1 border-b border-line bg-chrome px-2">
     <button
       type="button"
-      class="btn btn-ghost px-1.5 {tab === null ? 'border-line bg-elevated text-fg' : ''}"
+      class="btn btn-ghost px-1.5 {!tab ? 'border-accent/40 bg-accent/15 text-accent' : ''}"
       aria-label="All saved connections"
+      aria-current={!tab ? 'page' : undefined}
       title="All Connections"
       onclick={() => (workspace.activeId = null)}
     >
       <LayoutGrid size={14} />
     </button>
-    <div class="mx-0.5 h-4 w-px bg-line" aria-hidden="true"></div>
+    <span class="mx-0.5 h-4 w-px bg-line" aria-hidden="true"></span>
     <nav class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="Connections">
       {#each workspace.tabs as t (t.profile.id)}
         <div
@@ -642,12 +649,18 @@
         aria-expanded={quickSwitchOpen}
         title="Open saved connection or new ({MOD_LABEL}N)"
         onclick={() => {
-          if (workspace.profiles.length > 0) quickSwitchOpen = !quickSwitchOpen;
+          if (!tab) editing = { profile: null };
+          else if (workspace.profiles.length > 0) quickSwitchOpen = !quickSwitchOpen;
           else editing = { profile: null };
         }}
       >
         <Plus size={14} />
       </button>
+      {#if !tab && workspace.tabs.length === 0}
+        <span class="ml-2 truncate font-mono text-[12px] text-muted">
+          Ready · Choose a directory to begin
+        </span>
+      {/if}
     </nav>
     <button type="button" class="btn" title="Command palette ({MOD_LABEL}K)" onclick={openPalette}>
       <Search size={14} /> <span class="kbd">{MOD_LABEL}K</span>
@@ -710,60 +723,17 @@
   </header>
 
   {#if !tab}
-    <section class="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3 overflow-auto p-8">
-      <div class="flex items-center justify-between">
-        <h1 class="text-lg font-semibold">Connections</h1>
-        <button type="button" class="btn btn-primary" onclick={() => (editing = { profile: null })}>
-          <Plus size={14} /> New connection
-        </button>
-      </div>
-      {#if workspace.profiles.length === 0}
-        <p class="text-muted">
-          No saved connections yet. Create one to start browsing a directory.
-        </p>
-      {/if}
-      {#each workspace.profiles as p (p.id)}
-        <div class="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 font-medium">
-              {p.name}
-              {#if p.readOnly}<Lock size={12} class="text-muted" />{/if}
-            </div>
-            <div class="truncate text-xs text-muted">
-              {p.security} · {p.host}:{p.port}{p.bindDn ? ` · ${p.bindDn}` : ' · anonymous'}
-            </div>
-          </div>
-          <button
-            type="button"
-            class="btn"
-            disabled={workspace.connectingId === p.id}
-            onclick={() => void openProfile(p.id)}
-          >
-            {#if workspace.connectingId === p.id}
-              <LoaderCircle size={14} class="animate-spin" /> Connecting…
-            {:else}
-              <Plug size={14} /> {openStatuses[p.id] ? 'Open' : 'Connect'}
-            {/if}
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            aria-label="Edit {p.name}"
-            onclick={() => (editing = { profile: p })}
-          >
-            <Pencil size={14} />
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            aria-label="Delete {p.name}"
-            onclick={() => (confirmDeleteProfile = p)}
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-      {/each}
-    </section>
+    <StartScreen
+      profiles={workspace.profiles}
+      {openStatuses}
+      connectingId={workspace.connectingId}
+      {modalOpen}
+      {metaVersion}
+      onconnect={(id) => void openProfile(id)}
+      onnew={() => (editing = { profile: null })}
+      onedit={(p) => (editing = { profile: p })}
+      ondelete={(p) => (confirmDeleteProfile = p)}
+    />
   {:else}
     <div class="flex min-h-0 flex-1">
       <aside

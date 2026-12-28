@@ -343,20 +343,25 @@ impl SessionPool {
         let cookie = &cookie;
         self.with_read_retry(conn_id, move |mut s| async move {
             let size = s.profile.page_size.clamp(MIN_PAGE_SIZE, MAX_PAGE_SIZE);
-            let SearchResult(items, result) = s
+            let mut stream = s
                 .ldap
                 .with_timeout(OP_TIMEOUT)
                 .with_controls(PagedResults {
                     size,
                     cookie: cookie.clone(),
                 })
-                .search(
+                .streaming_search(
                     parent_dn,
                     Scope::OneLevel,
                     "(objectClass=*)",
                     vec!["objectClass", "hasSubordinates", "numSubordinates"],
                 )
                 .await?;
+            let mut items = Vec::new();
+            while let Some(entry) = stream.next().await? {
+                items.push(entry);
+            }
+            let result = stream.finish().await;
             page_from_results(items, result)
         })
         .await
@@ -822,6 +827,11 @@ pub(crate) async fn read_entry(
     let mut merged = MergedAttributes::default();
     let mut ranged: Vec<(String, usize)> = Vec::new();
     for (raw_name, values) in entry_values(entry, &schema) {
+        if has_malformed_ad_range(&raw_name) {
+            return Err(DirError::InvalidInput(format!(
+                "Malformed AD range option in '{raw_name}'"
+            )));
+        }
         let (name, next) = parse_ad_range(&raw_name);
         if let Some(start) = next {
             ranged.push((name.clone(), start));
@@ -909,6 +919,11 @@ async fn fetch_remaining_range(
         let mut next = None;
         let mut fetched_any = false;
         for (raw_name, values) in entry_values(page, schema) {
+            if has_malformed_ad_range(&raw_name) {
+                return Err(DirError::InvalidInput(format!(
+                    "Malformed AD range option in '{raw_name}'"
+                )));
+            }
             let (name, bounds) = parse_ad_range_bounds(&raw_name);
             if name.eq_ignore_ascii_case(attr) {
                 fetched_any = true;
@@ -997,6 +1012,15 @@ fn parse_ad_range_bounds(attr: &str) -> (String, Option<(usize, Option<usize>)>)
         kept.push(part);
     }
     (kept.join(";"), bounds)
+}
+
+/// True when `attr_desc` carries a `;range=` option that failed to parse cleanly.
+fn has_malformed_ad_range(attr_desc: &str) -> bool {
+    let has_range_option = attr_desc.split(';').skip(1).any(|part| {
+        part.get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("range="))
+    });
+    has_range_option && parse_ad_range_bounds(attr_desc).1.is_none()
 }
 
 /// Parses AD `member;range=0-1499` -> ("member", Some(1500)); `member;range=1500-*` -> ("member", None).
@@ -1477,5 +1501,32 @@ mod tests {
         assert!(is_known_binary_attribute("userCertificate;binary"));
         assert!(is_known_binary_attribute("thumbnailPhoto"));
         assert!(!is_known_binary_attribute("mail"));
+    }
+
+    #[test]
+    fn referral_node_sets_flags_and_extracts_label() {
+        for uri in [
+            "ldap://remote.corp.local:389/ou=Subsidiary,dc=corp,dc=local??sub",
+            "ldap://remote.corp.local/cn=Doe\\, Jane,dc=corp,dc=local",
+        ] {
+            let node = referral_node(uri.into());
+            assert!(node.is_referral);
+            assert!(!node.has_children);
+            assert_eq!(node.icon_type, "referral");
+            assert_eq!(node.dn, uri);
+            assert_eq!(node.rdn, uri);
+        }
+    }
+
+    #[test]
+    fn malformed_ad_range_option_is_detected() {
+        assert!(has_malformed_ad_range("member;range=10-5"));
+        assert!(has_malformed_ad_range(&format!(
+            "member;range=0-{}",
+            usize::MAX
+        )));
+        assert!(!has_malformed_ad_range("member;range=0-1499"));
+        assert!(!has_malformed_ad_range("member;range=1500-*"));
+        assert!(!has_malformed_ad_range("member;binary"));
     }
 }

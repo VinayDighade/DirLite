@@ -10,7 +10,17 @@ DirLite uses GitHub Releases for distribution. The release workflow builds Windo
 | Linux x64 | .deb, .rpm, .AppImage |
 | macOS Apple Silicon | .dmg |
 
-Intel Macs and Windows ARM64 are outside the current release matrix. The default release does not require a paid Apple Developer membership. Without Apple Developer ID and notarization, macOS may warn users or prevent normal opening of downloaded builds. Windows may also display publisher warnings for unsigned installers. Explain these limitations in release notes.
+Intel Macs and Windows ARM64 are outside the current release matrix. The default release does not require a paid Apple Developer membership. macOS builds use explicit ad-hoc signing (`APPLE_SIGNING_IDENTITY: '-'`); without Apple Developer ID and notarization, macOS Gatekeeper quarantines downloaded builds on first launch. Users can clear the quarantine attribute after installing to `/Applications` with:
+
+```bash
+xattr -cr /Applications/DirLite.app
+```
+
+Windows may also display publisher warnings for unsigned installers. Explain these limitations in release notes.
+
+## Quality Gate & Checks
+
+In `.github/workflows/release.yml`, a `verify` CI quality gate runs before and blocks the `build` jobs across all platforms. Each platform build also enforces a **15 MiB (`15,728,640` bytes)** installer size budget check (AppImage is exempt).
 
 ## Publish a release
 
@@ -21,7 +31,7 @@ Intel Macs and Windows ARM64 are outside the current release matrix. The default
 5. Review the draft assets, test the installers, and add release notes with known limitations.
 6. Publish the draft manually when ready.
 
-Tags containing a hyphen are marked as prereleases. AppImage is exempt from the 15 MiB installer limit.
+Tags containing a hyphen are marked as prereleases. AppImage is exempt from the 15 MiB (`15,728,640` bytes) installer size budget check.
 
 ## Manual runs
 

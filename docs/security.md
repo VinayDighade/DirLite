@@ -24,7 +24,7 @@ DirLite is built for production directory administration where accidental writes
 ## 3. Secrets Hygiene
 
 - Bind passwords are stored in the native OS keyring under service name `dev.dirlite.desktop`.
-- On headless Linux, WSL2, or tiling window managers without a D-Bus Secret Service, secrets fall back transparently to an encrypted SQLite vault using **`ChaCha20Poly1305`**.
+- On headless Linux, WSL2, or tiling window managers without a D-Bus Secret Service, secrets fall back transparently to an encrypted SQLite vault using **`ChaCha20Poly1305`**, keyed by a per-installation random 256-bit `dirlite.vault.key` (mode `0600` on Unix), binding `secret_key` as AEAD Associated Data (AAD), and using volatile memory zeroization on drop.
 - Passwords are **never** returned to the webview, prefilled in forms, logged, written into audit records, or included in LDIF exports or error messages.
 
 ---
@@ -46,7 +46,7 @@ DirLite is built for production directory administration where accidental writes
 - **Binary Separation:** Known-binary and binary-syntax attributes are never coerced to lossy UTF-8; they remain `RawValue::Binary(Vec<u8>)` and are Base64-encoded in LDIF.
 - **RFC 4514 DN Safety:** DNs are never split with `.split(',')`; RDN builders escape special characters with `ldap3::dn_escape` in Rust.
 - **LDIF Parser Restrictions:** `attr:< file://...` URL references and `control:` lines are explicitly rejected to prevent local file exfiltration and unexpected server controls.
-- **CSV Formula-Injection Protection:** Exported CSV cells beginning with `=`, `+`, `-`, `@`, `\t`, or `\r` are prefixed with `'`.
+- **CSV Formula-Injection Protection:** Exported CSV cells beginning with `=`, `+`, `-`, `@`, `|`, `\t`, or `\r` (including leading whitespace/newlines before `=`, `+`, `-`, `@`, or `|`) are prefixed with `'`.
 - **No Blind Write Retries:** If a write fails ambiguously (`Io`, `ResultRecv`, `EndOfStream`, `Timeout`), DirLite does **not** retry it automatically and surfaces `writeOutcomeUnknown` so the operator can refresh before retrying.
 - **No Unbounded Loops:** AD `;range=` loops stop on non-advancing ranges; schema `SUP` traversal tracks a `visited` set against cycles; SID decoding enforces `sub_auth_count <= 15`.
 - **Panic Strategy:** Release builds keep `panic = "unwind"` so a malformed server response fails one command instead of crashing the application.
