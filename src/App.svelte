@@ -110,6 +110,8 @@
       newEntryParent = null;
       renameDn = null;
       deleteDn = null;
+      const stalePlanId = importPlan?.planId;
+      if (stalePlanId) void api.discardImportPlan(stalePlanId).catch(() => undefined);
       importPlan = null;
       auditOpen = false;
       schemaOpen = false;
@@ -314,6 +316,7 @@
     if (!tab || !dn) return;
     const parent = tab.tree.parentOf(dn);
     tab.tree.detach(dn);
+    if (parent) void tab.tree.refresh(parent);
     workspace.select(parent);
     showToast(`Deleted ${entryCount(count)}`);
   }
@@ -444,25 +447,30 @@
         },
       );
       if (selected) {
+        const ro = current.profile.readOnly;
         commands.push(
           {
             id: 'edit',
             group: 'Entry',
             label: 'Edit entry',
-            hint: `${MOD_LABEL}E`,
+            hint: ro ? `${MOD_LABEL}E · Read-only` : `${MOD_LABEL}E`,
+            disabled: ro,
             run: () => startEdit(selected),
           },
           {
             id: 'new-child',
             group: 'Entry',
             label: 'New child entry…',
+            hint: ro ? 'Read-only' : undefined,
+            disabled: ro,
             run: () => startNewEntry(selected),
           },
           {
             id: 'rename',
             group: 'Entry',
             label: 'Rename / move…',
-            hint: 'F2',
+            hint: ro ? 'F2 · Read-only' : 'F2',
+            disabled: ro,
             run: () => startRename(selected),
           },
           {
@@ -476,6 +484,8 @@
             id: 'delete',
             group: 'Entry',
             label: 'Delete entry…',
+            hint: ro ? 'Read-only' : undefined,
+            disabled: ro,
             run: () => startDelete(selected),
           },
           {
@@ -821,6 +831,7 @@
             <EntryEditor
               connId={tab.profile.id}
               dn={editingDn}
+              readOnly={tab.profile.readOnly}
               onclose={() => (editingDn = null)}
               onsaved={() => {
                 editingDn = null;

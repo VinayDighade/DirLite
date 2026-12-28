@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { Lock, Plus, Trash2 } from '@lucide/svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { api, toCmdError } from '../ipc';
+  import { api, formatWriteError, toCmdError } from '../ipc';
   import { workspace } from '../state.svelte';
   import type { AttrMod, LdifAttr, SchemaOverview } from '../types';
   import { MOD_LABEL, modKey, sameValues, textValue } from '../util';
@@ -10,12 +10,13 @@
   interface Props {
     connId: string;
     dn: string;
+    readOnly?: boolean;
     onclose: () => void;
     onsaved: () => void;
     onnotify: (message: string) => void;
   }
 
-  let { connId, dn, onclose, onsaved, onnotify }: Props = $props();
+  let { connId, dn, readOnly = false, onclose, onsaved, onnotify }: Props = $props();
 
   interface DraftAttr {
     name: string;
@@ -162,7 +163,7 @@
   }
 
   async function save() {
-    if (!dirty || saving || emptiedMust.length > 0) return;
+    if (readOnly || !dirty || saving || emptiedMust.length > 0) return;
     saving = true;
     error = null;
     try {
@@ -174,11 +175,7 @@
       onnotify('Changes saved');
       onsaved();
     } catch (e) {
-      const err = toCmdError(e);
-      error =
-        err.kind === 'writeOutcomeUnknown'
-          ? 'The connection dropped while saving; the outcome is unknown. Close the editor and refresh the entry before retrying.'
-          : err.message;
+      error = formatWriteError(e);
     } finally {
       saving = false;
     }
@@ -211,7 +208,7 @@
     <button
       type="button"
       class="btn btn-primary"
-      disabled={!dirty || saving || emptiedMust.length > 0}
+      disabled={readOnly || !dirty || saving || emptiedMust.length > 0}
       title="Save ({MOD_LABEL}S)"
       onclick={save}
     >

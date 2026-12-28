@@ -14,6 +14,30 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
+const PLAN_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const MAX_STORED_PLANS: usize = 16;
+
+fn read_bounded_utf8(path: &Path, max_bytes: u64) -> CmdResult<String> {
+    use std::io::Read;
+
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(CmdError::new(
+            "invalidInput",
+            "Selected path is not a regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(CmdError::new(
+            "invalidInput",
+            format!("The file exceeds the {max_bytes} byte limit"),
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| CmdError::new("io", format!("Cannot read the file as UTF-8 text: {e}")))
+}
 
 fn staged_file(path: &Path) -> std::io::Result<tempfile::NamedTempFile> {
     let parent = path
@@ -54,17 +78,96 @@ mod file_tests {
         publish_file(staged, &path).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"complete");
     }
+
+    #[test]
+    fn bounded_reader_enforces_limit_and_utf8() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok_path = dir.path().join("ok.ldif");
+        std::fs::write(&ok_path, "dn: dc=example\n").unwrap();
+        assert_eq!(read_bounded_utf8(&ok_path, 64).unwrap(), "dn: dc=example\n");
+
+        let large_path = dir.path().join("large.ldif");
+        std::fs::write(&large_path, vec![b'a'; 17]).unwrap();
+        let err = read_bounded_utf8(&large_path, 16).unwrap_err();
+        assert_eq!(err.kind, "invalidInput");
+
+        let bad_utf8_path = dir.path().join("bad.ldif");
+        std::fs::write(&bad_utf8_path, [0xffu8, 0xfe]).unwrap();
+        let err = read_bounded_utf8(&bad_utf8_path, 16).unwrap_err();
+        assert_eq!(err.kind, "io");
+    }
+
+    #[test]
+    fn import_plans_evict_expired_and_cap_capacity() {
+        let plans = ImportPlans::default();
+        let expired_time = std::time::Instant::now() - PLAN_TTL - std::time::Duration::from_secs(1);
+        plans.insert_bounded(
+            "expired".into(),
+            StoredPlan {
+                conn_id: "c1".into(),
+                records: Vec::new(),
+                snapshots: HashMap::new(),
+                created_at: expired_time,
+            },
+        );
+        let base =
+            std::time::Instant::now() - std::time::Duration::from_secs(MAX_STORED_PLANS as u64 + 5);
+        for i in 0..=MAX_STORED_PLANS {
+            plans.insert_bounded(
+                format!("p{i}"),
+                StoredPlan {
+                    conn_id: "c1".into(),
+                    records: Vec::new(),
+                    snapshots: HashMap::new(),
+                    created_at: base + std::time::Duration::from_secs(i as u64),
+                },
+            );
+        }
+        assert!(plans.0.get("expired").is_none());
+        assert!(plans.0.get("p0").is_none());
+        assert_eq!(plans.0.len(), MAX_STORED_PLANS);
+        assert!(plans.0.get(&format!("p{MAX_STORED_PLANS}")).is_some());
+    }
 }
 
 pub struct StoredPlan {
     conn_id: String,
     records: Vec<PlannedRecord>,
     snapshots: HashMap<String, Option<Snapshot>>,
+    created_at: std::time::Instant,
 }
 
 /// Dry-run plans kept server-side; apply executes only these records (Section 8.6).
 #[derive(Default)]
 pub struct ImportPlans(DashMap<String, StoredPlan>);
+
+impl ImportPlans {
+    fn insert_bounded(&self, plan_id: String, plan: StoredPlan) {
+        let expired: Vec<String> = self
+            .0
+            .iter()
+            .filter(|entry| entry.value().created_at.elapsed() > PLAN_TTL)
+            .map(|entry| entry.key().clone())
+            .collect();
+        for key in expired {
+            self.0.remove(&key);
+        }
+        while self.0.len() >= MAX_STORED_PLANS {
+            let oldest = self
+                .0
+                .iter()
+                .min_by_key(|entry| entry.value().created_at)
+                .map(|entry| entry.key().clone());
+            match oldest {
+                Some(key) => {
+                    self.0.remove(&key);
+                }
+                None => break,
+            }
+        }
+        self.0.insert(plan_id, plan);
+    }
+}
 
 impl From<ExportError> for CmdError {
     fn from(err: ExportError) -> Self {
@@ -190,15 +293,7 @@ pub async fn import_ldif_dry_run(
     let Some(path) = pick_open_path(&app, "LDIF", &["ldif", "txt"]).await? else {
         return Ok(None);
     };
-    let size = std::fs::metadata(&path)?.len();
-    if size > MAX_IMPORT_BYTES {
-        return Err(CmdError::new(
-            "invalidInput",
-            format!("The file is {size} bytes; the limit is {MAX_IMPORT_BYTES} bytes"),
-        ));
-    }
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| CmdError::new("io", format!("Cannot read the file as UTF-8 text: {e}")))?;
+    let text = read_bounded_utf8(&path, MAX_IMPORT_BYTES)?;
     let records = ldif::parse(&text)?;
     let planned = mutate::plan_import_with_snapshots(&pool, &conn_id, records).await?;
     let plan_id = uuid::Uuid::new_v4().to_string();
@@ -215,12 +310,13 @@ pub async fn import_ldif_dry_run(
             .count(),
         records: planned.records.iter().map(|p| p.view.clone()).collect(),
     };
-    plans.0.insert(
+    plans.insert_bounded(
         plan_id,
         StoredPlan {
             conn_id,
             records: planned.records,
             snapshots: planned.snapshots,
+            created_at: std::time::Instant::now(),
         },
     );
     Ok(Some(view))
@@ -235,14 +331,17 @@ pub async fn import_ldif_apply(
     plan_id: String,
     skip_conflicts: bool,
 ) -> CmdResult<ApplyReport> {
-    let conflicts = plans
+    let status = plans
         .0
         .get(&plan_id)
         .map(|p| {
-            p.records
+            let expired = p.created_at.elapsed() > PLAN_TTL;
+            let conflicts = p
+                .records
                 .iter()
                 .filter(|r| r.view.conflict.is_some())
-                .count()
+                .count();
+            (expired, conflicts)
         })
         .ok_or_else(|| {
             CmdError::new(
@@ -250,6 +349,14 @@ pub async fn import_ldif_apply(
                 "This import plan has expired; run the dry run again",
             )
         })?;
+    if status.0 {
+        plans.0.remove(&plan_id);
+        return Err(CmdError::new(
+            "invalidInput",
+            "This import plan has expired; run the dry run again",
+        ));
+    }
+    let conflicts = status.1;
     if conflicts > 0 && !skip_conflicts {
         return Err(CmdError::new(
             "invalidInput",

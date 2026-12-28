@@ -16,12 +16,12 @@ pub async fn search_entries(
     request: SearchRequest,
     on_event: Channel<SearchEvent>,
 ) -> CmdResult<SearchSummary> {
-    let token = registry.register(&search_id);
+    let (gen_id, token) = registry.register_with_gen(&search_id);
     let result = search::run_search(&pool, &conn_id, request, token, |event| {
         on_event.send(event).is_ok()
     })
     .await;
-    registry.finish(&search_id);
+    registry.finish_gen(&search_id, gen_id);
     Ok(result?)
 }
 

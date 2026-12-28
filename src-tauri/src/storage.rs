@@ -2,7 +2,7 @@ use crate::models::{ConnectionProfile, SavedSearch, SearchScope, SecurityMode};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use chacha20poly1305::{
     ChaCha20Poly1305, Nonce,
-    aead::{Aead, KeyInit},
+    aead::{Aead, KeyInit, Payload},
 };
 use keyring::Entry;
 use rand::RngCore;
@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use thiserror::Error;
 
@@ -62,15 +63,40 @@ pub struct AuditDetail {
     pub undo_ldif: Option<String>,
 }
 
+fn zeroize_bytes(buf: &mut [u8]) {
+    for b in buf {
+        // SAFETY: `b` is a valid mutable reference to an initialized byte.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
 pub struct AppStorage {
     conn: Mutex<Connection>,
+    fallback_key: [u8; 32],
+    legacy_fallback_key: [u8; 32],
     fallback_cipher: ChaCha20Poly1305,
+    legacy_fallback_cipher: ChaCha20Poly1305,
+    used_fallback_vault: AtomicBool,
+}
+
+impl Drop for AppStorage {
+    fn drop(&mut self) {
+        zeroize_bytes(&mut self.fallback_key);
+        zeroize_bytes(&mut self.legacy_fallback_key);
+    }
 }
 
 impl AppStorage {
     /// Initializes SQLite in WAL mode at `db_path` (pass `Path::new(":memory:")` in unit tests).
     pub fn open(db_path: &Path) -> Result<Self, StorageError> {
         let conn = Connection::open(db_path)?;
+
+        #[cfg(unix)]
+        if db_path != Path::new(":memory:") && !db_path.as_os_str().is_empty() {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(db_path, std::fs::Permissions::from_mode(0o600));
+        }
 
         // `journal_mode` returns the resulting mode as a row, so it must be read back.
         let _mode: String =
@@ -80,13 +106,23 @@ impl AppStorage {
 
         Self::run_migrations(&conn)?;
 
-        let key = derive_machine_fallback_key(db_path);
-        let fallback_cipher = ChaCha20Poly1305::new(&key.into());
+        let fallback_key = load_or_create_fallback_key(db_path);
+        let legacy_fallback_key = derive_machine_fallback_key(db_path);
+        let fallback_cipher = ChaCha20Poly1305::new(&fallback_key.into());
+        let legacy_fallback_cipher = ChaCha20Poly1305::new(&legacy_fallback_key.into());
 
         Ok(Self {
             conn: Mutex::new(conn),
+            fallback_key,
+            legacy_fallback_key,
             fallback_cipher,
+            legacy_fallback_cipher,
+            used_fallback_vault: AtomicBool::new(false),
         })
+    }
+
+    pub fn used_fallback_vault(&self) -> bool {
+        self.used_fallback_vault.load(Ordering::Relaxed)
     }
 
     fn db(&self) -> Result<MutexGuard<'_, Connection>, StorageError> {
@@ -262,6 +298,7 @@ impl AppStorage {
         }
 
         // 2. Graceful fallback for headless Linux, WSL2, or tiling WMs without gnome-keyring
+        self.used_fallback_vault.store(true, Ordering::Relaxed);
         self.save_fallback_secret(secret_key, plaintext)
     }
 
@@ -271,6 +308,7 @@ impl AppStorage {
         {
             return Ok(Some(pw));
         }
+        self.used_fallback_vault.store(true, Ordering::Relaxed);
         self.get_fallback_secret(secret_key)
     }
 
@@ -288,7 +326,13 @@ impl AppStorage {
 
         let ciphertext = self
             .fallback_cipher
-            .encrypt(nonce, plaintext.as_bytes())
+            .encrypt(
+                nonce,
+                Payload {
+                    msg: plaintext.as_bytes(),
+                    aad: secret_key.as_bytes(),
+                },
+            )
             .map_err(|_| StorageError::Crypto)?;
 
         let conn = self.db()?;
@@ -323,13 +367,33 @@ impl AppStorage {
         if nonce_bytes.len() != 12 {
             return Err(StorageError::Crypto);
         }
+        let nonce = Nonce::from_slice(&nonce_bytes);
         let plaintext_bytes = self
             .fallback_cipher
-            .decrypt(Nonce::from_slice(&nonce_bytes), cipher_bytes.as_ref())
+            .decrypt(
+                nonce,
+                Payload {
+                    msg: cipher_bytes.as_ref(),
+                    aad: secret_key.as_bytes(),
+                },
+            )
+            .or_else(|err| {
+                if self.legacy_fallback_key != self.fallback_key {
+                    self.legacy_fallback_cipher
+                        .decrypt(nonce, cipher_bytes.as_ref())
+                } else {
+                    Err(err)
+                }
+            })
             .map_err(|_| StorageError::Crypto)?;
-        String::from_utf8(plaintext_bytes)
-            .map(Some)
-            .map_err(|_| StorageError::Crypto)
+        match String::from_utf8(plaintext_bytes) {
+            Ok(secret) => Ok(Some(secret)),
+            Err(err) => {
+                let mut invalid = err.into_bytes();
+                zeroize_bytes(&mut invalid);
+                Err(StorageError::Crypto)
+            }
+        }
     }
 
     fn delete_fallback_secret(&self, secret_key: &str) -> Result<(), StorageError> {
@@ -617,8 +681,63 @@ fn scope_from_str(raw: &str) -> SearchScope {
     }
 }
 
-/// Derives a deterministic 256-bit machine/user-scoped fallback key without extra system crates.
-/// This is at-rest obfuscation, not protection against a local attacker (Section 8.8).
+/// Loads or creates a random 32-byte per-installation fallback vault key next to `db_path`.
+/// Uses an in-memory random key for `:memory:` databases or paths without an existing parent dir.
+fn load_or_create_fallback_key(db_path: &Path) -> [u8; 32] {
+    let mut key = [0u8; 32];
+    let is_memory = db_path == Path::new(":memory:") || db_path.as_os_str().is_empty();
+    let Some(parent) = (!is_memory).then(|| db_path.parent()).flatten() else {
+        rand::thread_rng().fill_bytes(&mut key);
+        return key;
+    };
+    if !parent.as_os_str().is_empty() && !parent.exists() {
+        rand::thread_rng().fill_bytes(&mut key);
+        return key;
+    }
+
+    let key_path = db_path.with_file_name("dirlite.vault.key");
+    if let Ok(mut bytes) = std::fs::read(&key_path) {
+        let valid_len = bytes.len() == 32;
+        if valid_len {
+            key.copy_from_slice(&bytes);
+        }
+        zeroize_bytes(&mut bytes);
+        if valid_len {
+            return key;
+        }
+    }
+
+    rand::thread_rng().fill_bytes(&mut key);
+
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            let _ = std::fs::create_dir_all(parent);
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&key_path)
+        {
+            let _ = file.write_all(&key);
+            let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = std::fs::write(&key_path, key);
+    }
+
+    key
+}
+
+/// Legacy deterministic 256-bit machine/user-scoped fallback key, kept ONLY for read-only
+/// migration of pre-existing fallback vault rows encrypted before `dirlite.vault.key`.
 fn derive_machine_fallback_key(db_path: &Path) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(b"dirlite-fallback-vault-v1:");
@@ -758,6 +877,76 @@ mod tests {
         assert_eq!(list[0].scope, SearchScope::Subtree);
         store.delete_saved_search("s1").unwrap();
         assert!(store.list_saved_searches("prof-1").unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_fallback_vault_rejects_cross_profile_aad_swap() {
+        let store = AppStorage::open(Path::new(":memory:")).expect("open in-memory sqlite");
+        store.save_fallback_secret("profile-a", "SecretA").unwrap();
+        store.save_fallback_secret("profile-b", "SecretB").unwrap();
+
+        {
+            let conn = store.db().unwrap();
+            let (nonce_a, cipher_a): (String, String) = conn
+                .query_row(
+                    "SELECT nonce_b64, ciphertext_b64 FROM fallback_secrets WHERE secret_key = ?1",
+                    params!["profile-a"],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            let (nonce_b, cipher_b): (String, String) = conn
+                .query_row(
+                    "SELECT nonce_b64, ciphertext_b64 FROM fallback_secrets WHERE secret_key = ?1",
+                    params!["profile-b"],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            conn.execute(
+                "UPDATE fallback_secrets SET nonce_b64 = ?1, ciphertext_b64 = ?2 WHERE secret_key = ?3",
+                params![nonce_b, cipher_b, "profile-a"],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE fallback_secrets SET nonce_b64 = ?1, ciphertext_b64 = ?2 WHERE secret_key = ?3",
+                params![nonce_a, cipher_a, "profile-b"],
+            )
+            .unwrap();
+        }
+
+        assert!(matches!(
+            store.get_fallback_secret("profile-a"),
+            Err(StorageError::Crypto)
+        ));
+    }
+
+    #[test]
+    fn test_fallback_vault_persists_random_key_across_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("dirlite.db");
+        let key_path = dir.path().join("dirlite.vault.key");
+
+        {
+            let store = AppStorage::open(&db_path).unwrap();
+            store
+                .save_fallback_secret("conn:prof-persist", "PersistSecret!")
+                .unwrap();
+        }
+
+        assert!(key_path.exists());
+        assert_eq!(std::fs::read(&key_path).unwrap().len(), 32);
+
+        {
+            let store = AppStorage::open(&db_path).unwrap();
+            let retrieved = store.get_fallback_secret("conn:prof-persist").unwrap();
+            assert_eq!(retrieved.as_deref(), Some("PersistSecret!"));
+        }
+    }
+
+    #[test]
+    fn test_zeroize_bytes_clears_buffer() {
+        let mut buf = vec![0xAAu8, 0x55, 0xFF, 0x01, 0x42];
+        zeroize_bytes(&mut buf);
+        assert!(buf.iter().all(|&b| b == 0));
     }
 
     #[test]

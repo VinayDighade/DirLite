@@ -5,6 +5,21 @@ use crate::ldif::{self, LdifRecord};
 use crate::models::{AttrMod, AttrModOp, ChangeKind, LdifAttr, PlannedChange, RawValue};
 use std::collections::{HashMap, HashSet};
 
+/// Returns `true` if `s` contains a `,` not preceded by an odd number of `\`.
+pub(crate) fn has_unescaped_comma(s: &str) -> bool {
+    let mut escaped = false;
+    for ch in s.chars() {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == ',' {
+            return true;
+        }
+    }
+    false
+}
+
 /// Non-operational attributes of an entry as it exists on the server.
 pub type Snapshot = Vec<LdifAttr>;
 
@@ -320,24 +335,45 @@ pub fn plan(
                     let target = moddn_target(&dn, new_rdn, new_superior.as_deref());
                     let target_key = normalize_dn(&target);
                     after_dn = target.clone();
-                    match &before {
-                        None => conflict = Some("Entry does not exist".to_string()),
-                        Some(_)
-                            if target_key != key
-                                && state.get(&target_key).cloned().flatten().is_some() =>
-                        {
-                            conflict = Some(format!("Target DN already exists: {target}"));
-                        }
-                        Some(current) => {
-                            let next = rename_snapshot(
-                                current,
-                                &extract_first_rdn(&dn),
-                                new_rdn,
-                                *delete_old_rdn,
-                            );
-                            state.insert(key.clone(), None);
-                            state.insert(target_key, Some(next.clone()));
-                            after = Some(next);
+                    let trimmed_rdn = new_rdn.trim();
+                    let rdn_parts = split_rdn_components(trimmed_rdn);
+                    let rdn_valid = !trimmed_rdn.is_empty()
+                        && !has_unescaped_comma(trimmed_rdn)
+                        && !rdn_parts.is_empty()
+                        && rdn_parts
+                            .iter()
+                            .all(|(attr, val)| !attr.is_empty() && !val.is_empty());
+                    let old_rdn = extract_first_rdn(&dn);
+                    let old_rdn_parts = if *delete_old_rdn {
+                        split_rdn_components(&old_rdn)
+                    } else {
+                        Vec::new()
+                    };
+                    let protected_rdn_attr = rdn_parts
+                        .iter()
+                        .chain(old_rdn_parts.iter())
+                        .find(|(attr, _)| is_protected(attr))
+                        .map(|(attr, _)| attr.clone());
+                    if !rdn_valid {
+                        conflict = Some(format!("Invalid new RDN '{new_rdn}'"));
+                    } else if let Some(attr) = protected_rdn_attr {
+                        conflict = Some(format!("Attribute '{attr}' is operational or read-only"));
+                    } else {
+                        match &before {
+                            None => conflict = Some("Entry does not exist".to_string()),
+                            Some(_)
+                                if target_key != key
+                                    && state.get(&target_key).cloned().flatten().is_some() =>
+                            {
+                                conflict = Some(format!("Target DN already exists: {target}"));
+                            }
+                            Some(current) => {
+                                let next =
+                                    rename_snapshot(current, &old_rdn, new_rdn, *delete_old_rdn);
+                                state.insert(key.clone(), None);
+                                state.insert(target_key, Some(next.clone()));
+                                after = Some(next);
+                            }
                         }
                     }
                 }
@@ -650,5 +686,74 @@ mod tests {
                 "cn=B2,ou=P,dc=x".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn moddn_blocks_protected_rdn_and_unescaped_comma_but_allows_escaped_comma() {
+        let protected = |name: &str| name.eq_ignore_ascii_case("createTimestamp");
+        let base_snap = vec![LdifAttr {
+            name: "cn".into(),
+            values: vec![RawValue::Text("Alice".into())],
+        }];
+        let mut existing = HashMap::new();
+        existing.insert(normalize_dn("cn=Alice,dc=x"), Some(base_snap.clone()));
+        existing.insert(
+            normalize_dn("createTimestamp=20260101000000Z,dc=x"),
+            Some(base_snap),
+        );
+
+        let records = vec![
+            LdifRecord::ModDn {
+                dn: "cn=Alice,dc=x".into(),
+                new_rdn: "createTimestamp=20260102000000Z".into(),
+                delete_old_rdn: false,
+                new_superior: None,
+            },
+            LdifRecord::ModDn {
+                dn: "createTimestamp=20260101000000Z,dc=x".into(),
+                new_rdn: "cn=AliceNew".into(),
+                delete_old_rdn: true,
+                new_superior: None,
+            },
+            LdifRecord::ModDn {
+                dn: "cn=Alice,dc=x".into(),
+                new_rdn: "cn=a,ou=b".into(),
+                delete_old_rdn: true,
+                new_superior: None,
+            },
+            LdifRecord::ModDn {
+                dn: "cn=Alice,dc=x".into(),
+                new_rdn: r"cn=Doe\, Jane".into(),
+                delete_old_rdn: true,
+                new_superior: None,
+            },
+        ];
+
+        let planned = plan(records, &existing, &protected);
+        assert!(
+            planned[0]
+                .view
+                .conflict
+                .as_deref()
+                .unwrap_or("")
+                .contains("operational or read-only")
+        );
+        assert!(
+            planned[1]
+                .view
+                .conflict
+                .as_deref()
+                .unwrap_or("")
+                .contains("operational or read-only")
+        );
+        assert!(
+            planned[2]
+                .view
+                .conflict
+                .as_deref()
+                .unwrap_or("")
+                .contains("Invalid new RDN")
+        );
+        assert_eq!(planned[3].view.conflict, None);
     }
 }

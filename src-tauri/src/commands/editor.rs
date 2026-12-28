@@ -44,6 +44,7 @@ pub async fn modify_entry(
     mods: Vec<AttrMod>,
     expected: Option<Vec<LdifAttr>>,
 ) -> CmdResult<i64> {
+    pool.ensure_writable(&conn_id)?;
     if let Some(expected) = expected.as_deref() {
         mutate::verify_expected_attrs(&pool, &conn_id, &dn, expected).await?;
     }

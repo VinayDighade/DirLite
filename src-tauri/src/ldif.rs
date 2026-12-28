@@ -203,6 +203,11 @@ pub fn record_to_ldif(record: &LdifRecord) -> String {
 // Parser
 // ============================================================================
 
+/// Maximum total size accepted by `ldif::parse` (50 MiB).
+pub const MAX_LDIF_INPUT_BYTES: usize = 50 * 1024 * 1024;
+/// Maximum length of a single unfolded LDIF line (16 MiB).
+pub const MAX_UNFOLDED_LINE_BYTES: usize = 16 * 1024 * 1024;
+
 struct Line {
     no: usize,
     text: String,
@@ -210,6 +215,10 @@ struct Line {
 
 /// Unfolds continuation lines; `None` marks a record separator (blank line).
 fn unfold(input: &str) -> Result<Vec<Option<Line>>, LdifError> {
+    unfold_with_limit(input, MAX_UNFOLDED_LINE_BYTES)
+}
+
+fn unfold_with_limit(input: &str, max_line_bytes: usize) -> Result<Vec<Option<Line>>, LdifError> {
     let input = input.strip_prefix('\u{feff}').unwrap_or(input);
     let mut out: Vec<Option<Line>> = Vec::new();
     let mut in_comment = false;
@@ -221,7 +230,15 @@ fn unfold(input: &str) -> Result<Vec<Option<Line>>, LdifError> {
                 continue;
             }
             match out.last_mut() {
-                Some(Some(prev)) => prev.text.push_str(cont),
+                Some(Some(prev)) => {
+                    if prev.text.len().saturating_add(cont.len()) > max_line_bytes {
+                        return Err(syntax(
+                            no,
+                            format!("unfolded line exceeds {max_line_bytes} bytes"),
+                        ));
+                    }
+                    prev.text.push_str(cont);
+                }
                 _ => return Err(syntax(no, "continuation line without a preceding line")),
             }
             continue;
@@ -236,6 +253,12 @@ fn unfold(input: &str) -> Result<Vec<Option<Line>>, LdifError> {
         if text.starts_with('#') {
             in_comment = true;
             continue;
+        }
+        if text.len() > max_line_bytes {
+            return Err(syntax(
+                no,
+                format!("unfolded line exceeds {max_line_bytes} bytes"),
+            ));
         }
         out.push(Some(Line {
             no,
@@ -311,6 +334,12 @@ fn value_text(line: &Line, bytes: Vec<u8>, what: &str) -> Result<String, LdifErr
 
 /// Parses an LDIF document into content and change records.
 pub fn parse(input: &str) -> Result<Vec<LdifRecord>, LdifError> {
+    if input.len() > MAX_LDIF_INPUT_BYTES {
+        return Err(syntax(
+            1,
+            format!("LDIF input exceeds {MAX_LDIF_INPUT_BYTES} bytes"),
+        ));
+    }
     let mut groups = group_records(unfold(input)?);
     if let Some(first) = groups.first_mut() {
         let is_version = first.first().is_some_and(|l| {
@@ -390,6 +419,9 @@ fn collect_attrs(dn_line: usize, lines: &[Line]) -> Result<Vec<LdifAttr>, LdifEr
     let mut attrs: Vec<LdifAttr> = Vec::new();
     for line in lines {
         let (name, bytes) = parse_attr_line(line)?;
+        if name.eq_ignore_ascii_case("control") {
+            return Err(syntax(line.no, "LDIF 'control:' lines are not supported"));
+        }
         if name.eq_ignore_ascii_case("changetype") || name.eq_ignore_ascii_case("dn") {
             return Err(syntax(
                 line.no,
@@ -755,5 +787,20 @@ mod tests {
             write_record(&mut doc, r);
         }
         assert_eq!(parse(&doc).unwrap(), records);
+    }
+
+    #[test]
+    fn rejects_mid_record_control_and_oversized_unfolded_line() {
+        let content_err = parse("dn: cn=A\ncn: A\ncontrol: 1.2.3\n").unwrap_err();
+        assert!(content_err.to_string().contains("control:"));
+        assert_eq!(line_of(content_err), 3);
+
+        let add_err = parse("dn: cn=A\nchangetype: add\ncn: A\nCONTROL: 1.2.3\n").unwrap_err();
+        assert!(add_err.to_string().contains("control:"));
+        assert_eq!(line_of(add_err), 4);
+
+        let folded = format!("description: {}\n {}\n", "a".repeat(40), "b".repeat(30));
+        let line_err = unfold_with_limit(&folded, 64).err().expect("should fail");
+        assert_eq!(line_of(line_err), 2);
     }
 }

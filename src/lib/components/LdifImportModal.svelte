@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import { untrack } from 'svelte';
-  import { api, toCmdError } from '../ipc';
+  import { api, formatWriteError } from '../ipc';
   import type { ApplyReport, ChangeKind, ImportPlanView } from '../types';
 
   interface Props {
@@ -51,7 +51,7 @@
     try {
       onapplied(await api.importLdifApply(plan.planId, skipConflicts));
     } catch (e) {
-      error = toCmdError(e).message;
+      error = formatWriteError(e);
     } finally {
       applying = false;
     }

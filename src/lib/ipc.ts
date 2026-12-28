@@ -32,6 +32,13 @@ export function toCmdError(e: unknown): CmdError {
   return { kind: 'unknown', message: e instanceof Error ? e.message : String(e), code: null };
 }
 
+export function formatWriteError(e: unknown): string {
+  const err = toCmdError(e);
+  return err.kind === 'writeOutcomeUnknown'
+    ? 'The connection dropped while saving; the outcome is unknown. Refresh and verify the directory state before retrying.'
+    : err.message;
+}
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);

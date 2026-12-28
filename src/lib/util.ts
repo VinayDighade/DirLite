@@ -65,7 +65,7 @@ export function fuzzyScore(query: string, text: string): number | null {
 /** CSV cell with RFC 4180 quoting and spreadsheet formula-injection protection. */
 export function csvCell(value: string): string {
   let v = value;
-  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+  if (/^[=+\-@|\t\r]/.test(v) || /^[=+\-@|]/.test(v.trimStart())) v = `'${v}`;
   return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
