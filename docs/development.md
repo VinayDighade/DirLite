@@ -4,8 +4,8 @@
 
 | Tool | Version |
 |---|---|
-| Rust (`rustup`) | `1.94` (2024 edition) |
-| Node.js | `24` recommended, matching CI |
+| Rust (`rustup`) | `1.101` (2024 edition) |
+| Node.js | `26` LTS, matching .nvmrc and CI |
 | npm | Bundled with Node |
 | Docker + Compose v2 | Optional (for integration tests) |
 
@@ -104,7 +104,7 @@ Review the generated files before committing. UI controls and tree icons use `@l
 
 ## Continuous Integration (`.github/workflows/ci.yml`)
 
-Every push to `main` and every pull request runs the following. Frontend builds use Node.js 24, with `actions/checkout@v5` and `actions/setup-node@v5`.
+Every push to `main` and every pull request runs the following. Frontend builds use Node.js 26, with `actions/checkout@v7` and `actions/setup-node@v7`.
 1. **`frontend`:** `npm ci`, `npm run check`, `npm run build`
 2. **`rust` (Ubuntu, macOS, Windows):** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
 3. **`integration`:** starts `docker-compose.test.yml` and executes `cargo test -- --ignored --test-threads=1`

@@ -3,7 +3,7 @@ name = "dirlite"
 version = "0.1.0"
 description = "DirLite: a lightweight LDAP & Active Directory browser"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.101"
 
 [lib]
 name = "dirlite_lib"

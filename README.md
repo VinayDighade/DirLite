@@ -107,8 +107,8 @@ See [docs/architecture.md](docs/architecture.md) for sequence diagrams, state ma
 ## Quick Start
 
 ### Prerequisites
-- **Rust** `>= 1.94` (2024 edition)
-- **Node.js** `24` (recommended, matching CI) and `npm`
+- **Rust** `>= 1.101` (2024 edition)
+- **Node.js** `26` LTS (matching CI and `.nvmrc`) and `npm`
 - **Linux system packages:** `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libdbus-1-dev`, `libssl-dev`, `pkg-config`, `patchelf`
 - **Docker** (optional, for the local OpenLDAP + MegaCorp integration lab)
 

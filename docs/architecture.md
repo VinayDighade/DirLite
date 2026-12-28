@@ -165,7 +165,7 @@ dirlite/
 │       ├── state.svelte.ts    # Svelte 5 rune workspace & flattened TreeModel
 │       └── components/        # Virtualized tree, inspector, editor, search, schema, palette, modals
 ├── src-tauri/
-│   ├── Cargo.toml             # Single Rust crate (2024 edition, rust-version 1.94)
+│   ├── Cargo.toml             # Single Rust crate (2024 edition, rust-version 1.101)
 │   ├── build.rs               # AppManifest command list for capability ACLs
 │   ├── tauri.conf.json        # Window, CSP & cross-OS bundle settings
 │   ├── capabilities/
