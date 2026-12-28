@@ -86,8 +86,8 @@ export const api = {
   deleteSavedSearch: (id: string) => call<void>('delete_saved_search', { id }),
   saveTextFile: (defaultName: string, content: string, kind: 'csv' | 'json' | 'ldif') =>
     call<string | null>('save_text_file', { defaultName, content, kind }),
-  modifyEntry: (connId: string, dn: string, mods: AttrMod[]) =>
-    call<number>('modify_entry', { connId, dn, mods }),
+  modifyEntry: (connId: string, dn: string, mods: AttrMod[], expected?: LdifAttr[]) =>
+    call<number>('modify_entry', { connId, dn, mods, expected }),
   createEntry: (
     connId: string,
     parentDn: string,

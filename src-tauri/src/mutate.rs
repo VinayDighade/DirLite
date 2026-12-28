@@ -499,6 +499,29 @@ fn same_optional_snapshot(expected: Option<&[LdifAttr]>, current: Option<&[LdifA
     }
 }
 
+/// Checks that every attribute in `expected` still has the same values on the server.
+pub async fn verify_expected_attrs(
+    pool: &SessionPool,
+    conn_id: &str,
+    dn: &str,
+    expected: &[LdifAttr],
+) -> Result<(), DirError> {
+    let Some(current) = pool.read_snapshot(conn_id, dn).await? else {
+        return Err(DirError::InvalidInput(
+            "The entry no longer exists; close the editor and refresh".into(),
+        ));
+    };
+    for exp in expected {
+        if !same_values(Some(exp), find_attr(&current, &exp.name)) {
+            return Err(DirError::InvalidInput(format!(
+                "'{}' changed since you opened the editor; close and refresh before saving",
+                exp.name
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Refuses an undo if the entry no longer matches the state recorded right after the audited change.
 async fn verify_unchanged(
     pool: &SessionPool,

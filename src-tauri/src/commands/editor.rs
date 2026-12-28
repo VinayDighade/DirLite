@@ -33,6 +33,8 @@ fn compose_child_dn(parent_dn: &str, rdn_attr: &str, rdn_value: &str) -> CmdResu
 }
 
 /// Saves inline edits; returns the audit id.
+/// When `expected` is provided, verifies those attributes have not changed on the server since
+/// the editor loaded them.
 #[tauri::command]
 pub async fn modify_entry(
     pool: State<'_, SessionPool>,
@@ -40,7 +42,11 @@ pub async fn modify_entry(
     conn_id: String,
     dn: String,
     mods: Vec<AttrMod>,
+    expected: Option<Vec<LdifAttr>>,
 ) -> CmdResult<i64> {
+    if let Some(expected) = expected.as_deref() {
+        mutate::verify_expected_attrs(&pool, &conn_id, &dn, expected).await?;
+    }
     let record = LdifRecord::Modify { dn, mods };
     Ok(mutate::execute_with_audit(&pool, &storage, &conn_id, &record, None, true).await?)
 }

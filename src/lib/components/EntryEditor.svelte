@@ -4,7 +4,7 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { api, toCmdError } from '../ipc';
   import { workspace } from '../state.svelte';
-  import type { AttrMod, SchemaOverview } from '../types';
+  import type { AttrMod, LdifAttr, SchemaOverview } from '../types';
   import { MOD_LABEL, modKey, sameValues, textValue } from '../util';
 
   interface Props {
@@ -166,7 +166,11 @@
     saving = true;
     error = null;
     try {
-      await api.modifyEntry(connId, dn, mods);
+      const expected: LdifAttr[] = mods.map((m) => {
+        const draft = drafts.find((d) => d.name.toLowerCase() === m.name.toLowerCase());
+        return { name: m.name, values: (draft?.original ?? []).map(textValue) };
+      });
+      await api.modifyEntry(connId, dn, mods, expected);
       onnotify('Changes saved');
       onsaved();
     } catch (e) {
