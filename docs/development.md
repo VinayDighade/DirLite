@@ -77,11 +77,42 @@ docker compose -f docker-compose.test.yml ps
 ```
 
 
-### Run All Integration Tests (Phases 1–4)
+### Run All Integration Tests
 ```bash
 cd src-tauri
 cargo test --no-fail-fast -- --ignored --test-threads=1
 ```
+
+To run only the expanded functional coverage from the repository root
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml --test it_expanded_functional -- --ignored --test-threads=1
+```
+
+The expanded tests cover simultaneous connections, concurrent and empty searches, Unicode and multiline LDIF round trips, paging boundaries, multi-value edits, subtree renames and moves, and exports across multiple pages. They create uniquely named entries in the local OpenLDAP lab and remove them after successful runs.
+
+The separate `it_server_restart` test creates and restarts its own temporary Docker container, checks that browsing reconnects, and removes the container afterward. Run it independently with
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml --test it_server_restart -- --ignored --test-threads=1
+```
+
+### Native desktop acceptance tests
+
+The optional WebDriver runner exercises connection tabs, tree filtering, search navigation, opening and cancelling the entry editor, refresh, the command palette, and schema browsing. It uses the two local Docker lab directories and creates temporary connection profiles with the lab's default credentials. It removes those profiles and their stored passwords on exit. The runner does not modify directory entries.
+
+Build the separate E2E application from the repository root
+
+```bash
+docker compose -f docker-compose.test.yml up -d --wait
+npm run tauri -- build --debug --no-bundle --features tauri/custom-protocol --config src-tauri/tauri.e2e.conf.json
+```
+
+Install `tauri-driver` with `cargo install tauri-driver --locked` and make the platform WebDriver available on PATH. Windows requires a matching `msedgedriver` for the installed WebView2 runtime. Linux requires `WebKitWebDriver` and a graphical session. The standalone driver does not support macOS.
+
+Start `tauri-driver` in one terminal, then run `npm run test:desktop` in another. Set `DIRLITE_E2E_APP` if the application binary is elsewhere or `DIRLITE_WEBDRIVER_URL` if the driver uses a different URL. The E2E build has a separate application identifier. If a run is interrupted, remove any leftover profiles whose names begin with `DirLite E2E` from the E2E app.
+
+Desktop acceptance tests are currently local and opt-in. The CI integration job runs the Rust integration tests, including the restart test.
 
 Stop and clean up lab volumes:
 ```bash
