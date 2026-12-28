@@ -22,16 +22,19 @@
     "@tauri-apps/api": "^2.9.0"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tailwindcss/vite": "^4.1.0",
     "@tauri-apps/cli": "^2.9.0",
     "@tsconfig/svelte": "^5.0.4",
     "prettier": "^3.10.3",
     "prettier-plugin-svelte": "^4.2.0",
-    "svelte": "^5.46.4",
-    "svelte-check": "^4.3.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "tailwindcss": "^4.1.0",
     "typescript": "~5.9.3",
     "vite": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=26 <27"
   }
 }
