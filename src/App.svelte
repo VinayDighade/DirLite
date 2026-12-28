@@ -100,6 +100,22 @@
       importPlan !== null,
   );
 
+  let lastActiveTabId = $state<string | null>(null);
+
+  $effect(() => {
+    const id = workspace.activeId;
+    if (id !== lastActiveTabId) {
+      lastActiveTabId = id;
+      editingDn = null;
+      newEntryParent = null;
+      renameDn = null;
+      deleteDn = null;
+      importPlan = null;
+      auditOpen = false;
+      schemaOpen = false;
+    }
+  });
+
   onMount(() => {
     workspace.loadProfiles().catch((e) => showToast(toCmdError(e).message));
   });
@@ -801,7 +817,7 @@
             No naming contexts advertised — set a Base DN in the connection settings.
           </p>
         {:else if tab.status === 'connected' && editingDn}
-          {#key editingDn}
+          {#key `${tab.profile.id}|${editingDn}`}
             <EntryEditor
               connId={tab.profile.id}
               dn={editingDn}

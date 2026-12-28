@@ -14,6 +14,10 @@ impl From<ChangeError> for CmdError {
         match err {
             ChangeError::Dir(e) => e.into(),
             ChangeError::Storage(e) => e.into(),
+            ChangeError::AuditAfterWrite(e) => CmdError::new(
+                "storage",
+                format!("The directory change succeeded, but updating the audit log failed: {e}"),
+            ),
         }
     }
 }

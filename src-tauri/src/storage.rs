@@ -432,6 +432,39 @@ impl AppStorage {
         Ok(())
     }
 
+    /// Atomically records an UNDO audit row and marks the original audit row as undone.
+    pub fn record_undo_and_mark_undone(
+        &self,
+        original_id: i64,
+        audit: &NewAudit<'_>,
+    ) -> Result<i64, StorageError> {
+        let mut conn = self.db()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            r#"
+            INSERT INTO audit_log
+                (connection_id, target_dn, operation, diff_ldif, before_ldif, after_ldif, undo_ldif)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "#,
+            params![
+                audit.connection_id,
+                audit.target_dn,
+                audit.operation,
+                audit.diff_ldif,
+                audit.before_ldif,
+                audit.after_ldif,
+                audit.undo_ldif,
+            ],
+        )?;
+        let undo_id = tx.last_insert_rowid();
+        tx.execute(
+            "UPDATE audit_log SET undone_at = datetime('now') WHERE id = ?1",
+            params![original_id],
+        )?;
+        tx.commit()?;
+        Ok(undo_id)
+    }
+
     // ========================================================================
     // Saved Searches
     // ========================================================================

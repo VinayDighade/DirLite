@@ -1,5 +1,5 @@
 use super::error::{CmdError, CmdResult};
-use crate::import::PlannedRecord;
+use crate::import::{PlannedRecord, Snapshot};
 use crate::ldap::{SessionPool, extract_first_rdn};
 use crate::ldif;
 use crate::models::{ApplyReport, ExportSummary, ImportPlanView, SearchScope};
@@ -7,6 +7,7 @@ use crate::mutate;
 use crate::search::{self, ExportError};
 use crate::storage::AppStorage;
 use dashmap::DashMap;
+use std::collections::HashMap;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
@@ -58,6 +59,7 @@ mod file_tests {
 pub struct StoredPlan {
     conn_id: String,
     records: Vec<PlannedRecord>,
+    snapshots: HashMap<String, Option<Snapshot>>,
 }
 
 /// Dry-run plans kept server-side; apply executes only these records (Section 8.6).
@@ -198,7 +200,7 @@ pub async fn import_ldif_dry_run(
     let text = std::fs::read_to_string(&path)
         .map_err(|e| CmdError::new("io", format!("Cannot read the file as UTF-8 text: {e}")))?;
     let records = ldif::parse(&text)?;
-    let planned = mutate::plan_import(&pool, &conn_id, records).await?;
+    let planned = mutate::plan_import_with_snapshots(&pool, &conn_id, records).await?;
     let plan_id = uuid::Uuid::new_v4().to_string();
     let view = ImportPlanView {
         plan_id: plan_id.clone(),
@@ -206,14 +208,19 @@ pub async fn import_ldif_dry_run(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        conflict_count: planned.iter().filter(|p| p.view.conflict.is_some()).count(),
-        records: planned.iter().map(|p| p.view.clone()).collect(),
+        conflict_count: planned
+            .records
+            .iter()
+            .filter(|p| p.view.conflict.is_some())
+            .count(),
+        records: planned.records.iter().map(|p| p.view.clone()).collect(),
     };
     plans.0.insert(
         plan_id,
         StoredPlan {
             conn_id,
-            records: planned,
+            records: planned.records,
+            snapshots: planned.snapshots,
         },
     );
     Ok(Some(view))
@@ -257,7 +264,15 @@ pub async fn import_ldif_apply(
             "This import plan has expired; run the dry run again",
         ));
     };
-    Ok(mutate::apply_plan(&pool, &storage, &plan.conn_id, plan.records, skip_conflicts).await?)
+    Ok(mutate::apply_plan_with_snapshots(
+        &pool,
+        &storage,
+        &plan.conn_id,
+        plan.records,
+        Some(plan.snapshots),
+        skip_conflicts,
+    )
+    .await?)
 }
 
 #[tauri::command]
