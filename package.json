@@ -11,6 +11,7 @@
     "format": "prettier --write \"src/**/*.{ts,svelte,css}\" \"scripts/*.mjs\" \"*.{ts,js,json,html}\" \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "format:check": "prettier --check \"src/**/*.{ts,svelte,css}\" \"scripts/*.mjs\" \"*.{ts,js,json,html}\" \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "test:ui": "node --test scripts/test-ui-utils.mjs",
+    "test:desktop": "node scripts/test-desktop.mjs",
     "test:perf": "node scripts/check-bundle-size.mjs",
     "tauri": "tauri"
   },
