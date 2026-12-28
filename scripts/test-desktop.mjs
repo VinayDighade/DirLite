@@ -66,7 +66,7 @@ const clickText = (text) => click(`//button[contains(normalize-space(.), '${text
 
 async function addConnection(name, port, writable = false) {
   await click('[aria-label="All saved connections"]');
-  await clickButton('New connection');
+  await clickText('New Connection');
   await fill('#c-name', name);
   await fill('#c-host', '127.0.0.1');
   await fill('#c-port', String(port));

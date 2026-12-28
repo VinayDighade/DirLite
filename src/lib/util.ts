@@ -138,3 +138,92 @@ export function splitDn(dn: string): string[] {
   parts.push(current.trimStart());
   return parts.filter(Boolean);
 }
+
+export type ConnEnv = 'LAB' | 'PROD' | 'LOCAL';
+
+export interface ConnMeta {
+  env?: ConnEnv;
+  lastUsedAt?: number;
+}
+
+const CONN_META_KEY = 'dirlite.connMeta.v1';
+
+function readConnMetaMap(): Record<string, ConnMeta> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(CONN_META_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, ConnMeta>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeConnMetaMap(map: Record<string, ConnMeta>): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(CONN_META_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota or restricted context errors.
+  }
+}
+
+export function inferConnEnv(profile: { name: string; host: string }): ConnEnv {
+  const host = profile.host.trim().toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    /\blocal\b/i.test(profile.name)
+  ) {
+    return 'LOCAL';
+  }
+  if (/\bprod(uction)?\b/i.test(profile.name) || /\bprd\b/i.test(profile.name)) {
+    return 'PROD';
+  }
+  return 'LAB';
+}
+
+export function getConnMeta(profileId: string): ConnMeta {
+  if (!profileId) return {};
+  return readConnMetaMap()[profileId] ?? {};
+}
+
+export function resolveConnEnv(profile: { id: string; name: string; host: string }): ConnEnv {
+  return getConnMeta(profile.id).env ?? inferConnEnv(profile);
+}
+
+export function setConnEnv(profileId: string, env: ConnEnv): void {
+  if (!profileId) return;
+  const map = readConnMetaMap();
+  map[profileId] = { ...map[profileId], env };
+  writeConnMetaMap(map);
+}
+
+export function touchConnUsed(profileId: string, now = Date.now()): void {
+  if (!profileId) return;
+  const map = readConnMetaMap();
+  map[profileId] = { ...map[profileId], lastUsedAt: now };
+  writeConnMetaMap(map);
+}
+
+export function removeConnMeta(profileId: string): void {
+  if (!profileId) return;
+  const map = readConnMetaMap();
+  if (!(profileId in map)) return;
+  delete map[profileId];
+  writeConnMetaMap(map);
+}
+
+export function formatRelativeTime(timestamp?: number, now = Date.now()): string | null {
+  if (!timestamp || timestamp <= 0) return null;
+  const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
+  if (diffSec < 60) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  if (diffSec < 172800) return 'Yesterday';
+  if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
+  return `${Math.floor(diffSec / 604800)}w ago`;
+}

@@ -12,9 +12,15 @@ const source = await readFile(new URL('../src/lib/util.ts', import.meta.url), 'u
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 });
-const { csvCell, sameValues, uniqueAttributes, resultColumns, splitDn } = await import(
-  'data:text/javascript;base64,' + Buffer.from(outputText).toString('base64')
-);
+const {
+  csvCell,
+  sameValues,
+  uniqueAttributes,
+  resultColumns,
+  splitDn,
+  inferConnEnv,
+  formatRelativeTime,
+} = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
 
 test('unordered values account for duplicates', () => {
   assert.equal(sameValues(['a', 'b'], ['b', 'a']), true);
@@ -49,4 +55,27 @@ test('csvCell neutralizes formula-injection prefixes and quotes RFC 4180 delimit
   assert.equal(csvCell('\n=1+1'), `"'${'\n'}=1+1"`);
   assert.equal(csvCell('plain'), 'plain');
   assert.equal(csvCell('a, "b"'), '"a, ""b"""');
+});
+
+test('inferConnEnv classifies LOCAL, PROD, and LAB profiles', () => {
+  assert.equal(inferConnEnv({ name: 'Directory', host: 'localhost' }), 'LOCAL');
+  assert.equal(inferConnEnv({ name: 'Directory', host: '127.0.0.1' }), 'LOCAL');
+  assert.equal(inferConnEnv({ name: 'Directory', host: '::1' }), 'LOCAL');
+  assert.equal(inferConnEnv({ name: 'Directory', host: '[::1]' }), 'LOCAL');
+  assert.equal(inferConnEnv({ name: 'Local Dev', host: 'ldap.example.com' }), 'LOCAL');
+  assert.equal(inferConnEnv({ name: 'Prod Active Directory', host: 'ad.example.com' }), 'PROD');
+  assert.equal(inferConnEnv({ name: 'PRD LDAP', host: 'ldap.example.com' }), 'PROD');
+  assert.equal(inferConnEnv({ name: 'MegaCorp', host: 'ldap.megacorp.test' }), 'LAB');
+});
+
+test('formatRelativeTime formats empty and elapsed timestamps', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(formatRelativeTime(undefined, now), null);
+  assert.equal(formatRelativeTime(0, now), null);
+  assert.equal(formatRelativeTime(now - 30_000, now), 'Just now');
+  assert.equal(formatRelativeTime(now - 2 * 60_000, now), '2m ago');
+  assert.equal(formatRelativeTime(now - 3 * 3_600_000, now), '3h ago');
+  assert.equal(formatRelativeTime(now - 86_400_000, now), 'Yesterday');
+  assert.equal(formatRelativeTime(now - 4 * 86_400_000, now), '4d ago');
+  assert.equal(formatRelativeTime(now - 2 * 604_800_000, now), '2w ago');
 });
