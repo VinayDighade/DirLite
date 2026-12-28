@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { RefreshCw, RotateCcw, X } from '@lucide/svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { api, toCmdError } from '../ipc';
+  import { api, formatWriteError, toCmdError } from '../ipc';
   import type { AuditLogEntry } from '../types';
 
   interface Props {
@@ -55,7 +55,7 @@
       onundone();
       await load();
     } catch (e) {
-      error = toCmdError(e).message;
+      error = formatWriteError(e);
     }
   }
 

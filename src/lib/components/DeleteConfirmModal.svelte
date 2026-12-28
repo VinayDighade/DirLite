@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { api, toCmdError } from '../ipc';
+  import { api, formatWriteError, toCmdError } from '../ipc';
 
   interface Props {
     connId: string;
@@ -30,7 +30,7 @@
     try {
       ondone(await api.deleteEntry(connId, dn, count));
     } catch (e) {
-      error = toCmdError(e).message;
+      error = formatWriteError(e);
       busy = false;
     }
   }

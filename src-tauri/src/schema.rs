@@ -156,22 +156,29 @@ impl DirectorySchema {
         must: &mut HashMap<String, String>,
         may: &mut HashMap<String, String>,
     ) {
-        let lower = class_key.to_ascii_lowercase();
-        if !visited.insert(lower.clone()) {
-            return; // Cycle guard: already visited this objectClass
-        }
-
-        if let Some(def) = self.object_classes.get(&lower) {
-            for sup in &def.superiors {
-                self.collect_class_recursive(sup, visited, must, may);
+        let mut stack: Vec<(String, bool)> = vec![(class_key.to_ascii_lowercase(), false)];
+        while let Some((lower, expanded)) = stack.pop() {
+            if expanded {
+                if let Some(def) = self.object_classes.get(&lower) {
+                    for m in &def.must {
+                        must.entry(m.to_ascii_lowercase())
+                            .or_insert_with(|| m.clone());
+                    }
+                    for m in &def.may {
+                        may.entry(m.to_ascii_lowercase())
+                            .or_insert_with(|| m.clone());
+                    }
+                }
+                continue;
             }
-            for m in &def.must {
-                must.entry(m.to_ascii_lowercase())
-                    .or_insert_with(|| m.clone());
+            if !visited.insert(lower.clone()) {
+                continue; // Cycle guard: already visited this objectClass
             }
-            for m in &def.may {
-                may.entry(m.to_ascii_lowercase())
-                    .or_insert_with(|| m.clone());
+            if let Some(def) = self.object_classes.get(&lower) {
+                stack.push((lower, true));
+                for sup in def.superiors.iter().rev() {
+                    stack.push((sup.to_ascii_lowercase(), false));
+                }
             }
         }
     }
@@ -184,18 +191,22 @@ impl DirectorySchema {
     }
 
     fn check_readonly_recursive(&self, key: &str, visited: &mut HashSet<String>) -> bool {
-        if !visited.insert(key.to_string()) {
-            return false;
-        }
-        if let Some(def) = self.attribute_types.get(key) {
+        let mut current = key.to_string();
+        loop {
+            if !visited.insert(current.clone()) {
+                return false;
+            }
+            let Some(def) = self.attribute_types.get(&current) else {
+                return false;
+            };
             if def.no_user_modification || !def.usage.eq_ignore_ascii_case("userApplications") {
                 return true;
             }
-            if let Some(sup) = &def.superior {
-                return self.check_readonly_recursive(&sup.to_ascii_lowercase(), visited);
+            match &def.superior {
+                Some(sup) => current = sup.to_ascii_lowercase(),
+                None => return false,
             }
         }
-        false
     }
 
     /// True if the attribute's syntax (resolved through `SUP`) is a binary syntax (Section 8.5).
@@ -649,5 +660,33 @@ mod tests {
         assert_eq!(schema.attribute_types.len(), 3); // oid + two names
         assert_eq!(schema.attribute_type_list().len(), 1);
         assert_eq!(schema.object_class_list().len(), 1);
+    }
+
+    #[test]
+    fn test_deep_acyclic_sup_chain_does_not_overflow_stack() {
+        const DEPTH: usize = 5_000;
+        let mut ocs = Vec::with_capacity(DEPTH);
+        let mut attrs = Vec::with_capacity(DEPTH);
+
+        ocs.push("( 1.2.840.1.0 NAME 'oc0' STRUCTURAL MUST rootMust MAY rootMay )".to_string());
+        attrs.push(
+            "( 1.2.840.2.0 NAME 'at0' NO-USER-MODIFICATION USAGE directoryOperation )".to_string(),
+        );
+        for i in 1..DEPTH {
+            ocs.push(format!(
+                "( 1.2.840.1.{i} NAME 'oc{i}' SUP oc{} STRUCTURAL )",
+                i - 1
+            ));
+            attrs.push(format!("( 1.2.840.2.{i} NAME 'at{i}' SUP at{} )", i - 1));
+        }
+
+        let schema = DirectorySchema::from_subschema(&ocs, &attrs);
+        let leaf_oc = format!("oc{}", DEPTH - 1);
+        let leaf_at = format!("at{}", DEPTH - 1);
+
+        let resolved = schema.resolve_effective_attributes(&[leaf_oc]);
+        assert_eq!(resolved.must_attributes, vec!["rootMust"]);
+        assert_eq!(resolved.may_attributes, vec!["rootMay"]);
+        assert!(schema.is_attribute_readonly(&leaf_at));
     }
 }

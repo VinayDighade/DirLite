@@ -134,17 +134,22 @@ export class TreeModel {
     try {
       const page = await api.fetchChildren(this.connId, dn, cookie);
       if (this.nodes[dn] !== entry || this.pendingRefresh.has(dn)) return;
-      const children = cookie && entry.children ? [...entry.children] : [];
+      const append = Boolean(cookie && entry.children);
+      const children = append && entry.children ? entry.children : [];
+      const seen = new Set(children);
       const added: Record<string, NodeEntry> = {};
       for (const node of page.nodes) {
         const existing = this.nodes[node.dn];
         if (existing) existing.node = node;
         else added[node.dn] = newEntry(node);
         this.parents[node.dn] = dn;
-        children.push(node.dn);
+        if (!seen.has(node.dn)) {
+          seen.add(node.dn);
+          children.push(node.dn);
+        }
       }
       Object.assign(this.nodes, added);
-      entry.children = children;
+      if (!append) entry.children = children;
       entry.nextCookie = page.nextCookie;
       entry.hasMore = page.hasMore;
       entry.truncated = page.sizeLimitExceeded;

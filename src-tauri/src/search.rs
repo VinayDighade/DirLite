@@ -34,7 +34,8 @@ pub enum ExportError {
 /// Cancellation tokens of running searches, keyed by the UI-generated search id.
 #[derive(Default)]
 pub struct SearchRegistry {
-    tokens: DashMap<String, CancellationToken>,
+    tokens: DashMap<String, (u64, CancellationToken)>,
+    next_gen: std::sync::atomic::AtomicU64,
 }
 
 impl SearchRegistry {
@@ -42,22 +43,36 @@ impl SearchRegistry {
         Self::default()
     }
 
-    pub fn register(&self, search_id: &str) -> CancellationToken {
+    pub fn register_with_gen(&self, search_id: &str) -> (u64, CancellationToken) {
+        let gen_id = self
+            .next_gen
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let token = CancellationToken::new();
-        if let Some(previous) = self.tokens.insert(search_id.to_string(), token.clone()) {
+        if let Some((_, previous)) = self
+            .tokens
+            .insert(search_id.to_string(), (gen_id, token.clone()))
+        {
             previous.cancel();
         }
-        token
+        (gen_id, token)
+    }
+
+    pub fn register(&self, search_id: &str) -> CancellationToken {
+        self.register_with_gen(search_id).1
     }
 
     pub fn cancel(&self, search_id: &str) -> bool {
         match self.tokens.remove(search_id) {
-            Some((_, token)) => {
+            Some((_, (_, token))) => {
                 token.cancel();
                 true
             }
             None => false,
         }
+    }
+
+    pub fn finish_gen(&self, search_id: &str, gen_id: u64) {
+        self.tokens.remove_if(search_id, |_, (g, _)| *g == gen_id);
     }
 
     pub fn finish(&self, search_id: &str) {
@@ -442,6 +457,19 @@ mod tests {
         assert!(!newer.is_cancelled());
         registry.finish("s2");
         assert!(!registry.cancel("s2"));
+    }
+
+    #[test]
+    fn finish_gen_preserves_newer_replacement_token() {
+        let registry = SearchRegistry::new();
+        let (gen1, tok1) = registry.register_with_gen("s-race");
+        let (gen2, tok2) = registry.register_with_gen("s-race");
+        assert!(tok1.is_cancelled());
+        assert!(!tok2.is_cancelled());
+        registry.finish_gen("s-race", gen1);
+        assert!(registry.cancel("s-race"));
+        assert!(tok2.is_cancelled());
+        registry.finish_gen("s-race", gen2);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, toCmdError } from '../ipc';
+  import { api, formatWriteError, toCmdError } from '../ipc';
 
   interface Props {
     connId: string;
@@ -65,7 +65,7 @@
       const newParent = target && target !== originalParent ? target : null;
       ondone(await api.renameEntry(connId, dn, rdnAttr.trim(), rdnValue, deleteOldRdn, newParent));
     } catch (e) {
-      error = toCmdError(e).message;
+      error = formatWriteError(e);
     } finally {
       busy = false;
     }

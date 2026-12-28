@@ -342,3 +342,169 @@ async fn export_subtree_strips_operational_and_roundtrips() {
     assert!(!lower.contains("createtimestamp"));
     assert!(!lower.contains("entryuuid"));
 }
+
+#[tokio::test]
+#[ignore = "requires docker compose test lab"]
+async fn security_and_concurrency_guards_hold_live() {
+    let id = "p4-sec-guards";
+    let (pool, storage) = fresh_sandbox(id).await;
+    let temp_ou = format!("ou=SecGuards,{SANDBOX}");
+    pool.create_entry(id, &temp_ou, ou())
+        .await
+        .expect("temp ou");
+
+    let target = format!("cn=Guard1,{temp_ou}");
+    let add_record = LdifRecord::Content {
+        dn: target.clone(),
+        attrs: vec![
+            LdifAttr {
+                name: "objectClass".into(),
+                values: vec![text("inetOrgPerson")],
+            },
+            LdifAttr {
+                name: "cn".into(),
+                values: vec![text("Guard1")],
+            },
+            LdifAttr {
+                name: "sn".into(),
+                values: vec![text("Initial")],
+            },
+        ],
+    };
+    let add_audit = mutate::execute_with_audit(&pool, &storage, id, &add_record, Some("ADD"), true)
+        .await
+        .expect("create target");
+
+    // 1. verify_expected_attrs succeeds when unchanged and rejects after external change.
+    let expected = vec![LdifAttr {
+        name: "sn".into(),
+        values: vec![text("Initial")],
+    }];
+    mutate::verify_expected_attrs(&pool, id, &target, &expected)
+        .await
+        .expect("unchanged snapshot should verify");
+
+    pool.modify_entry(
+        id,
+        &target,
+        vec![AttrMod {
+            op: AttrModOp::Replace,
+            name: "sn".into(),
+            values: vec![text("ExternalEdit")],
+        }],
+    )
+    .await
+    .expect("external modify");
+
+    assert!(matches!(
+        mutate::verify_expected_attrs(&pool, id, &target, &expected).await,
+        Err(DirError::InvalidInput(_))
+    ));
+
+    // 3a. undo_audit refuses to undo an ADD after the entry was modified.
+    assert!(matches!(
+        mutate::undo_audit(&pool, &storage, id, add_audit).await,
+        Err(ChangeError::Dir(DirError::InvalidInput(_)))
+    ));
+
+    // 2. plan_import_with_snapshots + apply_plan_with_snapshots rejects stale target.
+    let import_doc = format!(
+        "version: 1\n\ndn: {target}\nchangetype: modify\nreplace: description\ndescription: from-import\n-\n"
+    );
+    let planned = mutate::plan_import_with_snapshots(&pool, id, ldif::parse(&import_doc).unwrap())
+        .await
+        .expect("dry run with snapshots");
+    assert_eq!(planned.records.len(), 1);
+    assert!(planned.records[0].view.conflict.is_none());
+
+    pool.modify_entry(
+        id,
+        &target,
+        vec![AttrMod {
+            op: AttrModOp::Replace,
+            name: "description".into(),
+            values: vec![text("concurrent-edit")],
+        }],
+    )
+    .await
+    .expect("concurrent modify before apply");
+
+    let report = mutate::apply_plan_with_snapshots(
+        &pool,
+        &storage,
+        id,
+        planned.records,
+        Some(planned.snapshots),
+        false,
+    )
+    .await
+    .expect("apply returns report with failure");
+    assert_eq!(report.applied, 0);
+    assert!(
+        report.failed.is_some(),
+        "stale snapshot must fail record cleanly"
+    );
+
+    // 3b. undo_audit refuses to undo a MODDN after the renamed entry was modified.
+    let moddn_record = LdifRecord::ModDn {
+        dn: target.clone(),
+        new_rdn: build_rdn("cn", "GuardRenamed").expect("rdn"),
+        delete_old_rdn: true,
+        new_superior: None,
+    };
+    let moddn_audit =
+        mutate::execute_with_audit(&pool, &storage, id, &moddn_record, Some("MODDN"), true)
+            .await
+            .expect("moddn target");
+    let renamed = format!("cn=GuardRenamed,{temp_ou}");
+
+    pool.modify_entry(
+        id,
+        &renamed,
+        vec![AttrMod {
+            op: AttrModOp::Replace,
+            name: "description".into(),
+            values: vec![text("after-moddn")],
+        }],
+    )
+    .await
+    .expect("modify after moddn");
+
+    assert!(matches!(
+        mutate::undo_audit(&pool, &storage, id, moddn_audit).await,
+        Err(ChangeError::Dir(DirError::InvalidInput(_)))
+    ));
+
+    // 4. pool.rename_entry rejects unescaped multi-RDN and protected operational RDN attribute.
+    assert!(matches!(
+        pool.rename_entry(id, &renamed, "cn=a,ou=b", true, None)
+            .await,
+        Err(DirError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        pool.rename_entry(id, &renamed, "createTimestamp=20260101000000Z", true, None)
+            .await,
+        Err(DirError::ProtectedAttribute(_))
+    ));
+
+    // 5. Re-locking an active connection mid-session immediately blocks writes with ReadOnly.
+    pool.set_read_only(id, true).expect("re-lock");
+    assert!(matches!(
+        pool.create_entry(id, &format!("cn=Blocked,{temp_ou}"), person())
+            .await,
+        Err(DirError::ReadOnlyViolation(_))
+    ));
+    assert!(matches!(
+        pool.delete_single(id, &renamed).await,
+        Err(DirError::ReadOnlyViolation(_))
+    ));
+
+    // Cleanup temporary test OU (unlock first) so re-runs are idempotent.
+    pool.set_read_only(id, false).expect("unlock for cleanup");
+    if let Ok(dns) = pool.list_subtree_dns(id, &temp_ou).await {
+        for dn in dns {
+            let _ = pool.delete_single(id, &dn).await;
+        }
+    }
+    let _ = pool.delete_single(id, &temp_ou).await;
+}

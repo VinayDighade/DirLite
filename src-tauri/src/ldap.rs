@@ -16,7 +16,7 @@ use native_tls::{Certificate, TlsConnector};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::Mutex as AsyncMutex;
@@ -86,14 +86,35 @@ pub struct LdapSession {
     pub schema: Arc<ArcSwap<DirectorySchema>>,
     /// Incremented on every (re)connect; used to make reconnects single-flight.
     pub generation: u64,
+    /// Set when an in-flight write fails ambiguously so the next op reconnects without probing.
+    broken: Arc<AtomicBool>,
     /// In-memory only; never serialized, logged, or returned to the webview (G3.8).
     bind_password: Option<Arc<str>>,
 }
 
 pub struct SessionPool {
-    sessions: DashMap<String, LdapSession>,
+    sessions: DashMap<String, Arc<LdapSession>>,
     reconnect_locks: DashMap<String, Arc<AsyncMutex<()>>>,
     generation: AtomicU64,
+}
+
+fn cas_session_entry<T>(
+    map: &DashMap<String, Arc<T>>,
+    key: &str,
+    stale: &Arc<T>,
+    fresh: Arc<T>,
+) -> Result<(Arc<T>, bool), ()> {
+    match map.entry(key.to_string()) {
+        dashmap::mapref::entry::Entry::Occupied(mut slot) => {
+            if Arc::ptr_eq(slot.get(), stale) {
+                slot.insert(Arc::clone(&fresh));
+                Ok((fresh, true))
+            } else {
+                Ok((Arc::clone(slot.get()), false))
+            }
+        }
+        dashmap::mapref::entry::Entry::Vacant(_) => Err(()),
+    }
 }
 
 impl Default for SessionPool {
@@ -113,9 +134,13 @@ impl SessionPool {
 
     /// Clones the session handle immediately so no DashMap lock is ever held across an `.await` (G3.1).
     pub fn get_session(&self, conn_id: &str) -> Result<LdapSession, DirError> {
+        self.get_session_arc(conn_id).map(|s| (*s).clone())
+    }
+
+    fn get_session_arc(&self, conn_id: &str) -> Result<Arc<LdapSession>, DirError> {
         self.sessions
             .get(conn_id)
-            .map(|s| s.value().clone())
+            .map(|s| Arc::clone(s.value()))
             .ok_or_else(|| DirError::NotConnected(conn_id.to_string()))
     }
 
@@ -138,9 +163,11 @@ impl SessionPool {
             .sessions
             .get_mut(conn_id)
             .ok_or_else(|| DirError::NotConnected(conn_id.to_string()))?;
-        let mut profile = (*entry.profile).clone();
+        let mut updated = (**entry).clone();
+        let mut profile = (*updated.profile).clone();
         profile.read_only = read_only;
-        entry.profile = Arc::new(profile);
+        updated.profile = Arc::new(profile);
+        *entry = Arc::new(updated);
         Ok(())
     }
 
@@ -157,18 +184,20 @@ impl SessionPool {
         let password: Option<Arc<str>> = password.filter(|p| !p.is_empty()).map(Arc::from);
         let (ldap, server, schema) = open_and_discover(&profile, password.as_deref()).await?;
         let info = server.clone();
-        let session = LdapSession {
+        let session = Arc::new(LdapSession {
             profile: Arc::new(profile),
             ldap,
             server: Arc::new(server),
             schema: Arc::new(ArcSwap::from_pointee(schema)),
             generation: self.next_generation(),
+            broken: Arc::new(AtomicBool::new(false)),
             bind_password: password,
-        };
+        });
         let id = session.profile.id.clone();
-        if let Some(mut previous) = self.sessions.insert(id, session) {
+        if let Some(previous) = self.sessions.insert(id, session) {
+            let mut ldap = previous.ldap.clone();
             tokio::spawn(async move {
-                let _ = previous.ldap.unbind().await;
+                let _ = ldap.unbind().await;
             });
         }
         Ok(info)
@@ -177,16 +206,22 @@ impl SessionPool {
     pub async fn disconnect(&self, conn_id: &str) {
         let removed = self.sessions.remove(conn_id);
         self.reconnect_locks.remove(conn_id);
-        if let Some((_, mut session)) = removed {
-            let _ = tokio::time::timeout(Duration::from_secs(2), session.ldap.unbind()).await;
+        if let Some((_, session)) = removed {
+            let mut ldap = session.ldap.clone();
+            let _ = tokio::time::timeout(Duration::from_secs(2), ldap.unbind()).await;
         }
     }
 
-    /// Returns a session whose connection is open, reconnecting first if the driver has stopped.
+    /// Returns a session whose connection is open, reconnecting first if the driver has stopped
+    /// or was marked broken after an ambiguous write failure.
     pub async fn live_session(&self, conn_id: &str) -> Result<LdapSession, DirError> {
-        let mut session = self.get_session(conn_id)?;
-        if session.ldap.is_closed() {
-            session = self.reconnect(conn_id, session.generation).await?;
+        self.live_session_arc(conn_id).await.map(|s| (*s).clone())
+    }
+
+    async fn live_session_arc(&self, conn_id: &str) -> Result<Arc<LdapSession>, DirError> {
+        let mut session = self.get_session_arc(conn_id)?;
+        if session.broken.load(Ordering::Acquire) || session.ldap.clone().is_closed() {
+            session = self.reconnect(conn_id, &session).await?;
         }
         Ok(session)
     }
@@ -195,8 +230,8 @@ impl SessionPool {
     async fn reconnect(
         &self,
         conn_id: &str,
-        stale_generation: u64,
-    ) -> Result<LdapSession, DirError> {
+        stale: &Arc<LdapSession>,
+    ) -> Result<Arc<LdapSession>, DirError> {
         let lock = self
             .reconnect_locks
             .entry(conn_id.to_string())
@@ -204,25 +239,41 @@ impl SessionPool {
             .clone();
         let _guard = lock.lock().await;
 
-        let current = self.get_session(conn_id)?;
-        if current.generation != stale_generation {
+        let current = self.get_session_arc(conn_id)?;
+        if current.generation != stale.generation {
             return Ok(current);
         }
         let (ldap, server, schema) =
             open_and_discover(&current.profile, current.bind_password.as_deref()).await?;
-        current.schema.store(Arc::new(schema));
-        let fresh = LdapSession {
+        let fresh = Arc::new(LdapSession {
             profile: current.profile.clone(),
             ldap,
             server: Arc::new(server),
             schema: current.schema.clone(),
             generation: self.next_generation(),
+            broken: Arc::new(AtomicBool::new(false)),
             bind_password: current.bind_password.clone(),
-        };
-        if self.sessions.contains_key(conn_id) {
-            self.sessions.insert(conn_id.to_string(), fresh.clone());
+        });
+        match cas_session_entry(&self.sessions, conn_id, &current, Arc::clone(&fresh)) {
+            Ok((installed, true)) => {
+                current.schema.store(Arc::new(schema));
+                Ok(installed)
+            }
+            Ok((winner, false)) => {
+                let mut orphan = fresh.ldap.clone();
+                tokio::spawn(async move {
+                    let _ = orphan.unbind().await;
+                });
+                Ok(winner)
+            }
+            Err(()) => {
+                let mut orphan = fresh.ldap.clone();
+                tokio::spawn(async move {
+                    let _ = orphan.unbind().await;
+                });
+                Err(DirError::NotConnected(conn_id.to_string()))
+            }
         }
-        Ok(fresh)
     }
 
     /// Runs a read operation, transparently reconnecting and retrying once on a dropped connection.
@@ -231,8 +282,8 @@ impl SessionPool {
         F: Fn(LdapSession) -> Fut,
         Fut: Future<Output = Result<T, DirError>>,
     {
-        let session = self.live_session(conn_id).await?;
-        let result = op(session.clone()).await;
+        let session = self.live_session_arc(conn_id).await?;
+        let result = op((*session).clone()).await;
         // Classify without keeping a borrow of `result` alive across the probe's `.await`.
         let timed_out = matches!(result, Err(DirError::Ldap(LdapError::Timeout { .. })));
         let lost = matches!(&result, Err(DirError::Ldap(e)) if is_connection_lost(e));
@@ -244,8 +295,8 @@ impl SessionPool {
         if !retry {
             return result;
         }
-        let fresh = self.reconnect(conn_id, session.generation).await?;
-        op(fresh).await
+        let fresh = self.reconnect(conn_id, &session).await?;
+        op((*fresh).clone()).await
     }
 
     /// Runs a write operation: enforces the Read-Only Lock first and never blindly retries a write
@@ -256,9 +307,9 @@ impl SessionPool {
         Fut: Future<Output = Result<T, DirError>>,
     {
         ensure_writable(&self.get_session(conn_id)?)?;
-        let session = self.live_session(conn_id).await?;
+        let session = self.live_session_arc(conn_id).await?;
         ensure_writable(&session)?;
-        let result = op(session.clone()).await;
+        let result = op((*session).clone()).await;
         let (unsent, lost) = match &result {
             Err(DirError::Ldap(e)) => (
                 is_request_unsent(e),
@@ -267,12 +318,12 @@ impl SessionPool {
             _ => (false, false),
         };
         if unsent {
-            let fresh = self.reconnect(conn_id, session.generation).await?;
+            let fresh = self.reconnect(conn_id, &session).await?;
             ensure_writable(&fresh)?;
-            return op(fresh).await;
+            return op((*fresh).clone()).await;
         }
         if lost {
-            let _ = self.reconnect(conn_id, session.generation).await;
+            session.broken.store(true, Ordering::Release);
             return Err(DirError::WriteOutcomeUnknown);
         }
         result
@@ -805,6 +856,36 @@ pub(crate) async fn read_entry(
     Ok(result)
 }
 
+fn append_range_page(
+    out: &mut Vec<RawValue>,
+    start: usize,
+    bounds: Option<(usize, Option<usize>)>,
+    values: Vec<RawValue>,
+) -> Result<Option<usize>, DirError> {
+    match bounds {
+        Some((low, next)) => {
+            if low > start {
+                return Err(DirError::InvalidInput(format!(
+                    "Unexpected AD range gap: requested {start}, received {low}"
+                )));
+            }
+            let skip = start - low;
+            out.extend(values.into_iter().skip(skip));
+            match next {
+                Some(n) if n > start => Ok(Some(n)),
+                Some(n) => Err(DirError::InvalidInput(format!(
+                    "Non-advancing AD range response: requested {start}, next {n}"
+                ))),
+                None => Ok(None),
+            }
+        }
+        None => {
+            out.extend(values);
+            Ok(None)
+        }
+    }
+}
+
 async fn fetch_remaining_range(
     ldap: &mut Ldap,
     dn: &str,
@@ -813,6 +894,7 @@ async fn fetch_remaining_range(
     schema: &DirectorySchema,
 ) -> Result<Vec<RawValue>, DirError> {
     let mut out = Vec::new();
+    let mut completed = false;
     for _ in 0..RANGE_LOOP_MAX_PAGES {
         let query = format!("{attr};range={start}-*");
         let (items, _) = ldap
@@ -821,22 +903,30 @@ async fn fetch_remaining_range(
             .await?
             .success()?;
         let Some(page) = first_entry(items) else {
+            completed = true;
             break;
         };
         let mut next = None;
         let mut fetched_any = false;
         for (raw_name, values) in entry_values(page, schema) {
-            let (name, n) = parse_ad_range(&raw_name);
+            let (name, bounds) = parse_ad_range_bounds(&raw_name);
             if name.eq_ignore_ascii_case(attr) {
                 fetched_any = true;
-                next = n;
-                out.extend(values);
+                next = append_range_page(&mut out, start, bounds, values)?;
             }
         }
         match next {
-            Some(n) if fetched_any && n > start => start = n,
-            _ => break, // Reached ;range=X-* end marker (or a non-advancing server)
+            Some(n) if fetched_any => start = n,
+            _ => {
+                completed = true;
+                break; // Reached ;range=X-* end marker
+            }
         }
+    }
+    if !completed {
+        return Err(DirError::InvalidInput(format!(
+            "Ranged attribute retrieval exceeded {RANGE_LOOP_MAX_PAGES} pages without completing"
+        )));
     }
     Ok(out)
 }
@@ -878,28 +968,42 @@ pub fn base_attr_name(name: &str) -> &str {
     name.split(';').next().unwrap_or(name)
 }
 
-/// Parses AD `member;range=0-1499` -> ("member", Some(1500)); `member;range=1500-*` -> ("member", None).
-/// Only the `range=` option is removed; other options such as `;lang-en` are kept.
-pub fn parse_ad_range(attr: &str) -> (String, Option<usize>) {
+/// Parses AD `member;range=0-1499` -> ("member", Some((0, Some(1500))));
+/// `member;range=1500-*` -> ("member", Some((1500, None))).
+/// Rejects inverted bounds (`low > end`) and `usize::MAX` end overflow.
+fn parse_ad_range_bounds(attr: &str) -> (String, Option<(usize, Option<usize>)>) {
     let mut kept: Vec<&str> = Vec::new();
-    let mut next = None;
+    let mut bounds = None;
     for (i, part) in attr.split(';').enumerate() {
         let is_range = i > 0
             && part
                 .get(..6)
                 .is_some_and(|p| p.eq_ignore_ascii_case("range="));
         if is_range {
-            if let Some((_, end)) = part[6..].split_once('-')
-                && end != "*"
-                && let Ok(end_idx) = end.parse::<usize>()
+            if let Some((low, end)) = part[6..].split_once('-')
+                && let Ok(low_idx) = low.parse::<usize>()
             {
-                next = Some(end_idx + 1);
+                if end == "*" {
+                    bounds = Some((low_idx, None));
+                } else if let Ok(end_idx) = end.parse::<usize>()
+                    && low_idx <= end_idx
+                    && let Some(next_start) = end_idx.checked_add(1)
+                {
+                    bounds = Some((low_idx, Some(next_start)));
+                }
             }
             continue;
         }
         kept.push(part);
     }
-    (kept.join(";"), next)
+    (kept.join(";"), bounds)
+}
+
+/// Parses AD `member;range=0-1499` -> ("member", Some(1500)); `member;range=1500-*` -> ("member", None).
+/// Only the `range=` option is removed; other options such as `;lang-en` are kept.
+pub fn parse_ad_range(attr: &str) -> (String, Option<usize>) {
+    let (name, bounds) = parse_ad_range_bounds(attr);
+    (name, bounds.and_then(|(_, next)| next))
 }
 
 pub fn is_known_operational(attr: &str) -> bool {
@@ -1253,10 +1357,82 @@ mod tests {
             ("member".into(), None)
         );
         assert_eq!(
+            parse_ad_range(&format!("member;range=0-{}", usize::MAX)),
+            ("member".into(), None)
+        );
+        assert_eq!(
             parse_ad_range("description;lang-en"),
             ("description;lang-en".into(), None)
         );
         assert_eq!(parse_ad_range("cn"), ("cn".into(), None));
+    }
+
+    #[test]
+    fn ad_range_bounds_valid_overlap_inverted_and_overflow() {
+        assert_eq!(
+            parse_ad_range_bounds("member;range=0-1499"),
+            ("member".into(), Some((0, Some(1500))))
+        );
+        assert_eq!(
+            parse_ad_range_bounds("member;range=1500-*"),
+            ("member".into(), Some((1500, None)))
+        );
+        assert_eq!(
+            parse_ad_range_bounds("member;range=10-5"),
+            ("member".into(), None)
+        );
+        assert_eq!(
+            parse_ad_range_bounds(&format!("member;range=0-{}", usize::MAX)),
+            ("member".into(), None)
+        );
+    }
+
+    #[test]
+    fn append_range_page_skips_overlap_and_rejects_gap_or_stall() {
+        let page = vec![
+            RawValue::Text("a".into()),
+            RawValue::Text("b".into()),
+            RawValue::Text("c".into()),
+        ];
+        let mut out = vec![RawValue::Text("a".into()), RawValue::Text("b".into())];
+        let next = append_range_page(&mut out, 2, Some((0, Some(3))), page).unwrap();
+        assert_eq!(next, Some(3));
+        assert_eq!(
+            out,
+            vec![
+                RawValue::Text("a".into()),
+                RawValue::Text("b".into()),
+                RawValue::Text("c".into()),
+            ]
+        );
+
+        let mut gap_out = Vec::new();
+        assert!(append_range_page(&mut gap_out, 5, Some((6, Some(10))), vec![]).is_err());
+
+        let mut stall_out = Vec::new();
+        assert!(append_range_page(&mut stall_out, 5, Some((2, Some(5))), vec![]).is_err());
+    }
+
+    #[test]
+    fn cas_session_entry_handles_match_conflict_and_vacant() {
+        let map: DashMap<String, Arc<u32>> = DashMap::new();
+        let stale = Arc::new(1);
+        let fresh = Arc::new(2);
+        map.insert("conn".into(), Arc::clone(&stale));
+
+        let (installed, used_fresh) =
+            cas_session_entry(&map, "conn", &stale, Arc::clone(&fresh)).unwrap();
+        assert!(used_fresh);
+        assert!(Arc::ptr_eq(&installed, &fresh));
+
+        let competing = Arc::new(3);
+        let (kept, used_competing) = cas_session_entry(&map, "conn", &stale, competing).unwrap();
+        assert!(!used_competing);
+        assert!(Arc::ptr_eq(&kept, &fresh));
+
+        map.remove("conn");
+        assert!(cas_session_entry(&map, "conn", &stale, Arc::new(4)).is_err());
+        assert!(!map.contains_key("conn"));
     }
 
     #[test]

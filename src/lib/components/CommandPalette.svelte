@@ -4,6 +4,7 @@
     group: string;
     label: string;
     hint?: string;
+    disabled?: boolean;
     run: () => void;
   }
 </script>
@@ -54,6 +55,7 @@
   });
 
   function run(command: PaletteCommand) {
+    if (command.disabled) return;
     onclose();
     command.run();
   }
@@ -133,7 +135,10 @@
           role="option"
           tabindex="-1"
           aria-selected={i === active}
-          class="flex w-full items-center gap-3 px-4 py-1.5 text-left {i === active
+          aria-disabled={command.disabled || undefined}
+          class="flex w-full items-center gap-3 px-4 py-1.5 text-left {command.disabled
+            ? 'opacity-50 cursor-not-allowed'
+            : ''} {i === active
             ? 'bg-chrome shadow-[inset_2px_0_0_var(--accent)]'
             : 'hover:bg-chrome/50'}"
           onmouseenter={() => (active = i)}

@@ -23,6 +23,8 @@ pub enum ChangeError {
     Dir(#[from] DirError),
     #[error(transparent)]
     Storage(#[from] StorageError),
+    #[error("The directory change succeeded, but updating the audit log failed: {0}")]
+    AuditAfterWrite(StorageError),
 }
 
 impl SessionPool {
@@ -152,19 +154,45 @@ impl SessionPool {
         if let Some(parent) = new_parent {
             validate_dn(parent)?;
         }
-        if split_rdn_components(new_rdn).is_empty() {
+        let trimmed_rdn = new_rdn.trim();
+        let rdn_parts = split_rdn_components(trimmed_rdn);
+        if trimmed_rdn.is_empty()
+            || import::has_unescaped_comma(trimmed_rdn)
+            || rdn_parts.is_empty()
+        {
             return Err(DirError::InvalidInput(format!("Invalid RDN '{new_rdn}'")));
         }
+        for (attr, val) in &rdn_parts {
+            validate_attribute_name(attr)?;
+            if val.is_empty() {
+                return Err(DirError::InvalidInput(format!("Invalid RDN '{new_rdn}'")));
+            }
+        }
+        let old_rdn_parts = if delete_old_rdn {
+            split_rdn_components(&extract_first_rdn(dn))
+        } else {
+            Vec::new()
+        };
         let current_parent = parent_dn(dn).map(|p| normalize_dn(&p));
         let new_superior =
             new_parent.filter(|p| current_parent.as_deref() != Some(normalize_dn(p).as_str()));
-        self.with_write(conn_id, move |mut s| async move {
-            s.ldap
-                .with_timeout(OP_TIMEOUT)
-                .modifydn(dn, new_rdn, delete_old_rdn, new_superior)
-                .await?
-                .success()?;
-            Ok(())
+        self.with_write(conn_id, move |mut s| {
+            let rdn_parts = rdn_parts.clone();
+            let old_rdn_parts = old_rdn_parts.clone();
+            async move {
+                let schema = s.schema.load_full();
+                for (attr, _) in rdn_parts.iter().chain(old_rdn_parts.iter()) {
+                    if is_protected(&schema, attr) {
+                        return Err(DirError::ProtectedAttribute(attr.clone()));
+                    }
+                }
+                s.ldap
+                    .with_timeout(OP_TIMEOUT)
+                    .modifydn(dn, new_rdn, delete_old_rdn, new_superior)
+                    .await?
+                    .success()?;
+                Ok(())
+            }
         })
         .await?;
         Ok(import::moddn_target(dn, new_rdn, new_superior))
@@ -248,15 +276,17 @@ pub async fn execute_with_audit(
     let before_ldif = before.as_ref().map(|b| ldif::entry_to_ldif(&dn, b));
     let after_ldif = after.as_ref().map(|a| ldif::entry_to_ldif(&target, a));
     let undo_ldif = undo.as_ref().map(ldif::record_to_ldif);
-    let id = storage.record_audit_full(&NewAudit {
-        connection_id: conn_id,
-        target_dn: &dn,
-        operation: label.unwrap_or(operation_label(record)),
-        diff_ldif: &diff,
-        before_ldif: before_ldif.as_deref(),
-        after_ldif: after_ldif.as_deref(),
-        undo_ldif: undo_ldif.as_deref(),
-    })?;
+    let id = storage
+        .record_audit_full(&NewAudit {
+            connection_id: conn_id,
+            target_dn: &dn,
+            operation: label.unwrap_or(operation_label(record)),
+            diff_ldif: &diff,
+            before_ldif: before_ldif.as_deref(),
+            after_ldif: after_ldif.as_deref(),
+            undo_ldif: undo_ldif.as_deref(),
+        })
+        .map_err(ChangeError::AuditAfterWrite)?;
     Ok(id)
 }
 
@@ -297,12 +327,31 @@ pub async fn delete_with_audit(
     Ok(deleted)
 }
 
+/// Dry-run output plus the directory snapshots observed during planning so apply can detect
+/// concurrent external edits.
+#[derive(Debug, Clone)]
+pub struct PlannedImport {
+    pub records: Vec<PlannedRecord>,
+    pub snapshots: HashMap<String, Option<Snapshot>>,
+}
+
 /// Dry run: prefetches snapshots of every referenced DN and plans the records (no writes).
 pub async fn plan_import(
     pool: &SessionPool,
     conn_id: &str,
     records: Vec<LdifRecord>,
 ) -> Result<Vec<PlannedRecord>, DirError> {
+    Ok(plan_import_with_snapshots(pool, conn_id, records)
+        .await?
+        .records)
+}
+
+/// Dry run returning both the planned records and the normalized DN snapshots observed.
+pub async fn plan_import_with_snapshots(
+    pool: &SessionPool,
+    conn_id: &str,
+    records: Vec<LdifRecord>,
+) -> Result<PlannedImport, DirError> {
     if records.len() > MAX_IMPORT_RECORDS {
         return Err(DirError::InvalidInput(format!(
             "The LDIF has {} records; the dry-run limit is {MAX_IMPORT_RECORDS}",
@@ -316,7 +365,11 @@ pub async fn plan_import(
     }
     let schema = pool.schema(conn_id)?;
     let protected = |name: &str| is_protected(&schema, name);
-    Ok(import::plan(records, &existing, &protected))
+    let planned = import::plan(records, &existing, &protected);
+    Ok(PlannedImport {
+        records: planned,
+        snapshots: existing,
+    })
 }
 
 /// Applies a stored plan in order, stopping at the first failure.
@@ -325,6 +378,19 @@ pub async fn apply_plan(
     storage: &AppStorage,
     conn_id: &str,
     records: Vec<PlannedRecord>,
+    skip_conflicts: bool,
+) -> Result<ApplyReport, ChangeError> {
+    apply_plan_with_snapshots(pool, storage, conn_id, records, None, skip_conflicts).await
+}
+
+/// Applies a stored plan in order, verifying referenced DNs against `expected` snapshots when
+/// supplied so concurrent changes made after the dry run are rejected.
+pub async fn apply_plan_with_snapshots(
+    pool: &SessionPool,
+    storage: &AppStorage,
+    conn_id: &str,
+    records: Vec<PlannedRecord>,
+    mut expected: Option<HashMap<String, Option<Snapshot>>>,
     skip_conflicts: bool,
 ) -> Result<ApplyReport, ChangeError> {
     pool.ensure_writable(conn_id)?;
@@ -341,12 +407,78 @@ pub async fn apply_plan(
             report.skipped += 1;
             continue;
         }
+        if let Some(snapshots) = expected.as_ref() {
+            let dn = planned.record.dn();
+            let norm = normalize_dn(dn);
+            if let Some(exp) = snapshots.get(&norm) {
+                let current = pool.read_snapshot(conn_id, dn).await?;
+                if !same_optional_snapshot(exp.as_deref(), current.as_deref()) {
+                    report.failed = Some(ApplyFailure {
+                        index: planned.view.index,
+                        dn: planned.view.dn.clone(),
+                        message: "The entry changed since the dry run; run the dry run again"
+                            .into(),
+                    });
+                    break;
+                }
+            }
+            if let LdifRecord::ModDn {
+                dn,
+                new_rdn,
+                new_superior,
+                ..
+            } = &planned.record
+            {
+                let target_dn = import::moddn_target(dn, new_rdn, new_superior.as_deref());
+                let norm_target = normalize_dn(&target_dn);
+                if let Some(exp_target) = snapshots.get(&norm_target) {
+                    let current_target = pool.read_snapshot(conn_id, &target_dn).await?;
+                    if !same_optional_snapshot(exp_target.as_deref(), current_target.as_deref()) {
+                        report.failed = Some(ApplyFailure {
+                            index: planned.view.index,
+                            dn: planned.view.dn.clone(),
+                            message:
+                                "The target DN changed since the dry run; run the dry run again"
+                                    .into(),
+                        });
+                        break;
+                    }
+                }
+            }
+        }
         let label = format!("LDIF_{}", operation_label(&planned.record));
         match execute_with_audit(pool, storage, conn_id, &planned.record, Some(&label), true).await
         {
             Ok(id) => {
                 report.applied += 1;
                 report.audit_ids.push(id);
+                if let Some(snapshots) = expected.as_mut() {
+                    match &planned.record {
+                        LdifRecord::Delete { dn } => {
+                            snapshots.insert(normalize_dn(dn), None);
+                        }
+                        LdifRecord::ModDn {
+                            dn,
+                            new_rdn,
+                            new_superior,
+                            ..
+                        } => {
+                            let target_dn =
+                                import::moddn_target(dn, new_rdn, new_superior.as_deref());
+                            let after = pool
+                                .read_snapshot(conn_id, &target_dn)
+                                .await
+                                .unwrap_or(None);
+                            snapshots.insert(normalize_dn(dn), None);
+                            snapshots.insert(normalize_dn(&target_dn), after);
+                        }
+                        other => {
+                            let dn = other.dn();
+                            let after = pool.read_snapshot(conn_id, dn).await.unwrap_or(None);
+                            snapshots.insert(normalize_dn(dn), after);
+                        }
+                    }
+                }
             }
             Err(e) => {
                 report.failed = Some(ApplyFailure {
@@ -369,14 +501,64 @@ fn same_values(a: Option<&LdifAttr>, b: Option<&LdifAttr>) -> bool {
     set(a) == set(b)
 }
 
-/// Refuses an undo if the entry no longer matches the state recorded right after the audited change.
-async fn verify_unchanged(
+fn same_snapshot(expected: &[LdifAttr], current: &[LdifAttr]) -> bool {
+    let map = |attrs: &[LdifAttr]| -> HashMap<String, HashSet<Vec<u8>>> {
+        attrs
+            .iter()
+            .filter(|a| !a.values.is_empty())
+            .map(|a| {
+                (
+                    a.name.to_ascii_lowercase(),
+                    a.values.iter().map(|v| v.as_bytes().to_vec()).collect(),
+                )
+            })
+            .collect()
+    };
+    map(expected) == map(current)
+}
+
+fn same_optional_snapshot(expected: Option<&[LdifAttr]>, current: Option<&[LdifAttr]>) -> bool {
+    match (expected, current) {
+        (None, None) => true,
+        (Some(a), Some(b)) => same_snapshot(a, b),
+        _ => false,
+    }
+}
+
+/// Checks that every attribute in `expected` still has the same values on the server.
+pub async fn verify_expected_attrs(
     pool: &SessionPool,
     conn_id: &str,
+    dn: &str,
+    expected: &[LdifAttr],
+) -> Result<(), DirError> {
+    let Some(current) = pool.read_snapshot(conn_id, dn).await? else {
+        return Err(DirError::InvalidInput(
+            "The entry no longer exists; close the editor and refresh".into(),
+        ));
+    };
+    for exp in expected {
+        if !same_values(Some(exp), find_attr(&current, &exp.name)) {
+            return Err(DirError::InvalidInput(format!(
+                "'{}' changed since you opened the editor; close and refresh before saving",
+                exp.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Pure helper that fails closed if the entry or its post-write snapshot cannot be verified.
+fn verify_undo_snapshot(
     undo: &LdifRecord,
+    current: Option<&[LdifAttr]>,
     after_ldif: Option<&str>,
 ) -> Result<(), DirError> {
-    let current = pool.read_snapshot(conn_id, undo.dn()).await?;
+    let expected_attrs =
+        after_ldif.and_then(|text| match ldif::parse(text).ok()?.into_iter().next() {
+            Some(LdifRecord::Content { attrs, .. }) => Some(attrs),
+            _ => None,
+        });
     match undo {
         LdifRecord::Add { .. } | LdifRecord::Content { .. } => {
             if current.is_some() {
@@ -389,26 +571,47 @@ async fn verify_unchanged(
             let Some(current) = current else {
                 return Err(DirError::InvalidInput("The entry no longer exists".into()));
             };
-            if let (LdifRecord::Modify { mods, .. }, Some(after_text)) = (undo, after_ldif) {
-                let expected = match ldif::parse(after_text)
-                    .ok()
-                    .and_then(|r| r.into_iter().next())
-                {
-                    Some(LdifRecord::Content { attrs, .. }) => attrs,
-                    _ => return Ok(()),
-                };
-                for m in mods {
-                    if !same_values(find_attr(&expected, &m.name), find_attr(&current, &m.name)) {
-                        return Err(DirError::InvalidInput(format!(
-                            "'{}' changed since this edit; refusing to undo",
-                            m.name
-                        )));
+            let Some(expected) = expected_attrs else {
+                return Err(DirError::InvalidInput(
+                    "Cannot verify whether the entry changed since this edit (missing post-write snapshot); refusing to undo"
+                        .into(),
+                ));
+            };
+            match undo {
+                LdifRecord::Modify { mods, .. } => {
+                    for m in mods {
+                        if !same_values(find_attr(&expected, &m.name), find_attr(current, &m.name))
+                        {
+                            return Err(DirError::InvalidInput(format!(
+                                "'{}' changed since this edit; refusing to undo",
+                                m.name
+                            )));
+                        }
                     }
                 }
+                LdifRecord::Delete { .. } | LdifRecord::ModDn { .. }
+                    if !same_snapshot(&expected, current) =>
+                {
+                    return Err(DirError::InvalidInput(
+                        "The entry changed since this edit; refusing to undo".into(),
+                    ));
+                }
+                _ => {}
             }
         }
     }
     Ok(())
+}
+
+/// Refuses an undo if the entry no longer matches the state recorded right after the audited change.
+async fn verify_unchanged(
+    pool: &SessionPool,
+    conn_id: &str,
+    undo: &LdifRecord,
+    after_ldif: Option<&str>,
+) -> Result<(), DirError> {
+    let current = pool.read_snapshot(conn_id, undo.dn()).await?;
+    verify_undo_snapshot(undo, current.as_deref(), after_ldif)
 }
 
 /// Undoes an audited change by applying its stored inverse record (itself audited as "UNDO").
@@ -440,8 +643,34 @@ pub async fn undo_audit(
         .next()
         .ok_or_else(|| DirError::InvalidInput("The stored undo record is empty".into()))?;
     verify_unchanged(pool, conn_id, &record, detail.after_ldif.as_deref()).await?;
-    let id = execute_with_audit(pool, storage, conn_id, &record, Some("UNDO"), false).await?;
-    storage.mark_audit_undone(audit_id)?;
+    let dn = record.dn().to_string();
+    let before = match &record {
+        LdifRecord::Content { .. } | LdifRecord::Add { .. } => None,
+        _ => pool.read_snapshot(conn_id, &dn).await?,
+    };
+    let target = execute_record(pool, conn_id, &record).await?;
+    // The write succeeded; a failed re-read must not turn it into an error.
+    let after = match &record {
+        LdifRecord::Delete { .. } => None,
+        _ => pool.read_snapshot(conn_id, &target).await.unwrap_or(None),
+    };
+    let diff = ldif::record_to_ldif(&record);
+    let before_ldif = before.as_ref().map(|b| ldif::entry_to_ldif(&dn, b));
+    let after_ldif = after.as_ref().map(|a| ldif::entry_to_ldif(&target, a));
+    let id = storage
+        .record_undo_and_mark_undone(
+            audit_id,
+            &NewAudit {
+                connection_id: conn_id,
+                target_dn: &dn,
+                operation: "UNDO",
+                diff_ldif: &diff,
+                before_ldif: before_ldif.as_deref(),
+                after_ldif: after_ldif.as_deref(),
+                undo_ldif: None,
+            },
+        )
+        .map_err(ChangeError::AuditAfterWrite)?;
     Ok(id)
 }
 
@@ -479,5 +708,87 @@ mod tests {
         assert!(same_values(Some(&a), Some(&b)));
         assert!(!same_values(Some(&a), None));
         assert!(same_values(None, None));
+    }
+
+    #[test]
+    fn snapshot_comparison_ignores_order_and_case() {
+        let a = vec![
+            LdifAttr {
+                name: "cn".into(),
+                values: vec![RawValue::Text("Alice".into())],
+            },
+            LdifAttr {
+                name: "mail".into(),
+                values: vec![RawValue::Text("a@x".into()), RawValue::Text("b@x".into())],
+            },
+        ];
+        let b = vec![
+            LdifAttr {
+                name: "MAIL".into(),
+                values: vec![RawValue::Text("b@x".into()), RawValue::Text("a@x".into())],
+            },
+            LdifAttr {
+                name: "CN".into(),
+                values: vec![RawValue::Text("Alice".into())],
+            },
+        ];
+        let c = vec![LdifAttr {
+            name: "cn".into(),
+            values: vec![RawValue::Text("Bob".into())],
+        }];
+        assert!(same_snapshot(&a, &b));
+        assert!(!same_snapshot(&a, &c));
+        assert!(same_optional_snapshot(Some(&a), Some(&b)));
+        assert!(same_optional_snapshot(None, None));
+        assert!(!same_optional_snapshot(Some(&a), None));
+    }
+
+    #[test]
+    fn undo_snapshot_verification_fails_closed_without_after_ldif() {
+        let base = vec![
+            LdifAttr {
+                name: "cn".into(),
+                values: vec![RawValue::Text("Alice".into())],
+            },
+            LdifAttr {
+                name: "mail".into(),
+                values: vec![RawValue::Text("a@x".into())],
+            },
+        ];
+        let mutated = vec![
+            LdifAttr {
+                name: "cn".into(),
+                values: vec![RawValue::Text("Alice".into())],
+            },
+            LdifAttr {
+                name: "mail".into(),
+                values: vec![RawValue::Text("b@x".into())],
+            },
+        ];
+        let after_ldif = ldif::entry_to_ldif("cn=Alice,dc=x", &base);
+        let records = [
+            LdifRecord::Modify {
+                dn: "cn=Alice,dc=x".into(),
+                mods: vec![crate::models::AttrMod {
+                    op: crate::models::AttrModOp::Replace,
+                    name: "mail".into(),
+                    values: vec![RawValue::Text("old@x".into())],
+                }],
+            },
+            LdifRecord::Delete {
+                dn: "cn=Alice,dc=x".into(),
+            },
+            LdifRecord::ModDn {
+                dn: "cn=Alice,dc=x".into(),
+                new_rdn: "cn=AliceOld".into(),
+                delete_old_rdn: true,
+                new_superior: None,
+            },
+        ];
+        for rec in &records {
+            assert!(verify_undo_snapshot(rec, Some(&base), None).is_err());
+            assert!(verify_undo_snapshot(rec, Some(&mutated), Some(&after_ldif)).is_err());
+            assert!(verify_undo_snapshot(rec, Some(&base), Some(&after_ldif)).is_ok());
+        }
     }
 }

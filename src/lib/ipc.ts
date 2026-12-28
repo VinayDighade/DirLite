@@ -32,6 +32,13 @@ export function toCmdError(e: unknown): CmdError {
   return { kind: 'unknown', message: e instanceof Error ? e.message : String(e), code: null };
 }
 
+export function formatWriteError(e: unknown): string {
+  const err = toCmdError(e);
+  return err.kind === 'writeOutcomeUnknown'
+    ? 'The connection dropped while saving; the outcome is unknown. Refresh and verify the directory state before retrying.'
+    : err.message;
+}
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);
@@ -86,8 +93,8 @@ export const api = {
   deleteSavedSearch: (id: string) => call<void>('delete_saved_search', { id }),
   saveTextFile: (defaultName: string, content: string, kind: 'csv' | 'json' | 'ldif') =>
     call<string | null>('save_text_file', { defaultName, content, kind }),
-  modifyEntry: (connId: string, dn: string, mods: AttrMod[]) =>
-    call<number>('modify_entry', { connId, dn, mods }),
+  modifyEntry: (connId: string, dn: string, mods: AttrMod[], expected?: LdifAttr[]) =>
+    call<number>('modify_entry', { connId, dn, mods, expected }),
   createEntry: (
     connId: string,
     parentDn: string,

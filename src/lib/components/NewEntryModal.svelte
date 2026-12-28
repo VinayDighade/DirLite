@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Plus, Trash2 } from '@lucide/svelte';
-  import { api, toCmdError } from '../ipc';
+  import { api, formatWriteError, toCmdError } from '../ipc';
   import { workspace } from '../state.svelte';
   import type { LdifAttr, SchemaOverview } from '../types';
   import { textValue } from '../util';
@@ -122,7 +122,7 @@
     try {
       oncreated(await api.createEntry(connId, parentDn, rdnAttr.trim(), rdnValue, attributes));
     } catch (e) {
-      error = toCmdError(e).message;
+      error = formatWriteError(e);
     } finally {
       busy = false;
     }
